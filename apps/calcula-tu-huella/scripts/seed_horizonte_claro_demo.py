@@ -103,6 +103,8 @@ def seed_horizonte_claro(
         raise ValueError("Se requieren claves locales para admin, cliente y revisor; no se guardan en archivos.")
     if any(len(passwords[key]) < 12 for key in ROLE_ACCOUNTS):
         raise ValueError("Cada clave de demo debe tener al menos 12 caracteres.")
+    if len(set(passwords.values())) != len(ROLE_ACCOUNTS):
+        raise ValueError("Usa una clave distinta para cada rol de demo.")
 
     org = Organization(
         name=ORG_NAME,
