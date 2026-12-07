@@ -25,4 +25,13 @@
 - Los seis CTA de planes y tamaño ahora usan parámetros reconocidos por el formulario GREENATICS: `interes=calcula-tu-huella`, `tamano_empresa`, `motivo=gestion-interna`, `diagnostico` y `prioridad`.
 - La selección exacta se conserva en el resumen de consulta (por ejemplo, “Pyme Inicio”, “Pyme Acompañada”, “Plan Mediana” o “Plan Grande o compleja”). El título evita repetir “Plan seleccionado”; el campo de prioridad empieza con “Motivo: gestión interna de emisiones”. No se fuerza equivalencia con nombres antiguos.
 - Se verificó estáticamente que los seis enlaces fueron actualizados y que desaparecieron los parámetros no interpretados `ruta=esencial`, `ruta=gestion-carbono` y `perfil=mediana/grande`.
-- Revisión de Huella: confirmó estáticamente que formulario reconoce los campos; recomendó naturalizar el título y hacer explícito el motivo. Corrección aplicada en `fa3bbbf519ed4dd619ce2a9143c2d919ff62f39f`; pendiente reconfirmación del hilo propietario. QA responsive y revisión de navegador siguen pendientes. El PR permanece en borrador.
+- Revisión de Huella: confirmó estáticamente que el formulario reconoce los campos y, en el segundo corte, aprobó los títulos naturales y el motivo explícito. QA responsive y revisión del render/formulario en navegador siguen pendientes. El PR permanece en borrador.
+
+
+## Revalidación de vigencia y estado · 6 dic 2026
+
+- Se consultó la fuente propietaria en `arendon7/back2green/main`: `app/templates/public_home.html` conserva blob `3785816734700c41f9ab8283497322391d2bd57d` y el marcador `landing-visual-20261108-v67`; `app/public_marketing.py` conserva blob `98f6d651e62cbf872e36754700650c3c0c018585`; CSS fuente `public-landing.css` conserva blob `c2f87a70e9e44061390760595ee0d054e7f899d2`. No se detectó un cambio posterior de landing en la rama consultada.
+- Huella confirmó por revisión estática que los seis CTA preservan tamaño, selección de plan y motivo en campos que parsea el formulario. No es una aprobación visual o de build.
+- GitHub PR #369 sigue abierto y draft; su base continúa `main@a41c09369a671612d2475f68ca58231fbefd2ce9`. El commit de la rama al corte es `b04a4acd3b17d1836ee13e15a082c5f654ee9413`; GitHub no informa status checks ni revisiones registradas.
+- El checkout local principal contiene cambios staged/unstaged y archivos nuevos fuera de este PR. No se usó, restauró ni sobrescribió para formar el candidato de Huella.
+- **Siguiente:** disponer de un preview de navegador para QA de layout responsive, interacción del iframe y formulario Greenatics. Hasta entonces el PR queda `no listo para integrar`; sin merge, publicación ni despliegue.
