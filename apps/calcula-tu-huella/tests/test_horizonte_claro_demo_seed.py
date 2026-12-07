@@ -96,3 +96,22 @@ def test_horizonte_seed_refuses_a_database_with_another_organization(tmp_path):
             raise AssertionError("La semilla debe rechazar bases compartidas.")
 
     engine.dispose()
+
+
+def test_horizonte_seed_requires_distinct_local_role_passwords(tmp_path):
+    engine = create_engine("sqlite:///:memory:", connect_args={"check_same_thread": False})
+    Base.metadata.create_all(engine)
+    with Session(engine) as session:
+        try:
+            seed_horizonte_claro(
+                session,
+                tmp_path / "uploads",
+                {role: "Same-Synthetic-Password-2026!" for role in ROLE_ACCOUNTS},
+            )
+        except ValueError as exc:
+            assert "distinta para cada rol" in str(exc)
+        else:
+            raise AssertionError("Los roles no deben compartir una clave local.")
+        assert session.scalar(select(func.count()).select_from(Organization)) == 0
+
+    engine.dispose()
