@@ -846,6 +846,18 @@ def test_v013_compliance_update_and_verifier_read_only():
         assessment_id = assessment.id
     with TestClient(app) as client:
         login(client, "consultor@calculatuhuella.local")
+        not_applicable_without_reason = client.post(
+            f"/cumplimiento/{assessment_id}/actualizar",
+            data={"status": "No aplica", "owner": "Carlos Uribe", "notes": "   "},
+            follow_redirects=False,
+        )
+        assert not_applicable_without_reason.status_code == 400
+        not_applicable_with_reason = client.post(
+            f"/cumplimiento/{assessment_id}/actualizar",
+            data={"status": "No aplica", "owner": "Carlos Uribe", "notes": "No corresponde al alcance de este inventario."},
+            follow_redirects=False,
+        )
+        assert not_applicable_with_reason.status_code == 303
         response = client.post(
             f"/cumplimiento/{assessment_id}/actualizar",
             data={"status": "Cumple", "owner": "Carlos Uribe", "notes": "Control validado"},
