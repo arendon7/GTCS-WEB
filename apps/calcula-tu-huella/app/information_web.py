@@ -140,13 +140,9 @@ def register_information_routes(
             raise HTTPException(400, "Estado inválido")
         if status == "Cerrada con pendientes" and user["role"] != "Administrador":
             raise HTTPException(403, "Solo Administración puede cerrar una solicitud con pendientes")
-        if item.status == "Completado" and status != "Completado" and not user["can_manage_sources"]:
-            raise HTTPException(403, "Solo Administración o Consultoría puede reabrir una solicitud completada")
-        was_completed = item.status == "Completado"
         item.status = status
         item.completed_at = datetime.now(UTC) if status in {"Completado", "Cerrada con pendientes"} else None
-        action = "REABRIR" if was_completed and status != "Completado" else "ACTUALIZAR"
-        add_audit(session, int(user["organization_id"]), str(user["email"]), action, "Solicitud", item.title, f"Estado: {status}")
+        add_audit(session, int(user["organization_id"]), str(user["email"]), "ACTUALIZAR", "Solicitud", item.title, f"Estado: {status}")
         session.commit()
         set_flash(request, "El estado de la solicitud fue actualizado.")
         return RedirectResponse("/informacion", status_code=303)
