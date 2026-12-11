@@ -2338,13 +2338,16 @@ def regulatory_applicability_update(
             raise HTTPException(400, "La evidencia debe pertenecer al inventario seleccionado")
     else:
         evidence = None
-    if status == "Reportado" and evidence is None:
-        raise HTTPException(400, "Vincula evidencia del reporte antes de marcarlo como reportado")
     review = session.scalar(select(RegulatoryApplicabilityReview).where(
         RegulatoryApplicabilityReview.inventory_id == inventory.id,
         RegulatoryApplicabilityReview.facility_id == facility_id,
         RegulatoryApplicabilityReview.program == program,
     ))
+    if status == "Reportado":
+        if review is None or review.status not in {"Aplicable", "Reportado"}:
+            raise HTTPException(400, "Marca y justifica primero la aplicabilidad antes de registrar un reporte")
+        if evidence is None:
+            raise HTTPException(400, "Vincula evidencia del reporte antes de marcarlo como reportado")
     previous_value = (
         f"Estado={review.status}; responsable={review.owner}; evidencia={review.evidence_id or 'ninguna'}"
         if review else "Sin evaluación previa"
