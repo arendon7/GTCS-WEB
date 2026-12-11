@@ -63,6 +63,7 @@
         <strong>{{ item.facility.name }} · {{ item.program }}</strong>
         <p>{% if item.review %}Estado: {{ item.review.status }} · Responsable: {{ item.review.owner }}{% if item.review.evidence %} · Evidencia: {{ item.review.evidence.name }}{% endif %}{% else %}Sin evaluación registrada{% endif %}</p>
         {% if item.review and item.review.notes %}<small>{{ item.review.notes }}</small>{% endif %}
+        {% if item.review %}<small>Registró {{ item.review.updated_by }} · {{ item.review.updated_at.strftime("%d/%m/%Y %H:%M") }}</small>{% endif %}
       </div>
       {% if user.can_manage_compliance %}
       <form action="/cumplimiento/aplicabilidad/{{ item.facility.id }}/{{ item.program }}" method="post" class="compact-form compliance-form">
