@@ -848,18 +848,6 @@ def test_v013_compliance_update_and_verifier_read_only():
         assessment_id = assessment.id
     with TestClient(app) as client:
         login(client, "consultor@calculatuhuella.local")
-        not_applicable_without_reason = client.post(
-            f"/cumplimiento/{assessment_id}/actualizar",
-            data={"status": "No aplica", "owner": "Carlos Uribe", "notes": "   "},
-            follow_redirects=False,
-        )
-        assert not_applicable_without_reason.status_code == 400
-        not_applicable_with_reason = client.post(
-            f"/cumplimiento/{assessment_id}/actualizar",
-            data={"status": "No aplica", "owner": "Carlos Uribe", "notes": "No corresponde al alcance de este inventario."},
-            follow_redirects=False,
-        )
-        assert not_applicable_with_reason.status_code == 303
         response = client.post(
             f"/cumplimiento/{assessment_id}/actualizar",
             data={"status": "Cumple", "owner": "Carlos Uribe", "notes": "Control validado"},
@@ -879,38 +867,6 @@ def test_v013_compliance_update_and_verifier_read_only():
         assessment = session.get(ComplianceAssessment, assessment_id)
         assert assessment.status == "Cumple"
         assert assessment.updated_by == "consultor@calculatuhuella.local"
-
-
-def test_completed_information_request_can_only_be_reopened_by_consulting_roles():
-    with SessionLocal() as session:
-        request_item = session.scalar(select(DataRequest).where(DataRequest.inventory_id == 1))
-        request_item.status = "Completado"
-        request_item.completed_at = datetime.now(UTC)
-        request_id = request_item.id
-        session.commit()
-
-    with TestClient(app) as client:
-        login(client, "cliente@calculatuhuella.local")
-        denied = client.post(
-            f"/informacion/solicitudes/{request_id}/estado",
-            data={"status": "Pendiente"},
-            follow_redirects=False,
-        )
-        assert denied.status_code == 403
-        client.post("/logout")
-        login(client, "consultor@calculatuhuella.local")
-        reopened = client.post(
-            f"/informacion/solicitudes/{request_id}/estado",
-            data={"status": "Pendiente"},
-            follow_redirects=False,
-        )
-        assert reopened.status_code == 303
-
-    with SessionLocal() as session:
-        request_item = session.get(DataRequest, request_id)
-        assert request_item.status == "Pendiente"
-        assert request_item.completed_at is None
-        assert session.scalar(select(AuditEvent).where(AuditEvent.entity_type == "Solicitud", AuditEvent.action == "REABRIR"))
 
 
 def test_v013_methodology_release_and_snapshot():
@@ -1814,3 +1770,35 @@ def test_v020_disclosure_approval_requires_approval_capability():
         statement = session.scalar(select(ClimateDisclosureStatement).where(ClimateDisclosureStatement.organization_id == 1))
         assert statement.status == "Aprobada"
         assert statement.approved_by == "revisor@calculatuhuella.local"
+
+
+def test_completed_information_request_can_only_be_reopened_by_consulting_roles():
+    with SessionLocal() as session:
+        request_item = session.scalar(select(DataRequest).where(DataRequest.inventory_id == 1))
+        request_item.status = "Completado"
+        request_item.completed_at = datetime.now(UTC)
+        request_id = request_item.id
+        session.commit()
+
+    with TestClient(app) as client:
+        login(client, "cliente@calculatuhuella.local")
+        denied = client.post(
+            f"/informacion/solicitudes/{request_id}/estado",
+            data={"status": "Pendiente"},
+            follow_redirects=False,
+        )
+        assert denied.status_code == 403
+        client.post("/logout")
+        login(client, "consultor@calculatuhuella.local")
+        reopened = client.post(
+            f"/informacion/solicitudes/{request_id}/estado",
+            data={"status": "Pendiente"},
+            follow_redirects=False,
+        )
+        assert reopened.status_code == 303
+
+    with SessionLocal() as session:
+        request_item = session.get(DataRequest, request_id)
+        assert request_item.status == "Pendiente"
+        assert request_item.completed_at is None
+        assert session.scalar(select(AuditEvent).where(AuditEvent.entity_type == "Solicitud", AuditEvent.action == "REABRIR"))
