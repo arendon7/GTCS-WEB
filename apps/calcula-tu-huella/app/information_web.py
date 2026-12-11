@@ -138,9 +138,13 @@ def register_information_routes(
         allowed = {"Pendiente", "En preparación", "Cargado", "En revisión", "Completado", "Devuelto"}
         if status not in allowed:
             raise HTTPException(400, "Estado inválido")
+        if item.status == "Completado" and status != "Completado" and not user["can_manage_sources"]:
+            raise HTTPException(403, "Solo Administración o Consultoría puede reabrir una solicitud completada")
+        was_completed = item.status == "Completado"
         item.status = status
         item.completed_at = datetime.now(UTC) if status == "Completado" else None
-        add_audit(session, int(user["organization_id"]), str(user["email"]), "ACTUALIZAR", "Solicitud", item.title, f"Estado: {status}")
+        action = "REABRIR" if was_completed and status != "Completado" else "ACTUALIZAR"
+        add_audit(session, int(user["organization_id"]), str(user["email"]), action, "Solicitud", item.title, f"Estado: {status}")
         session.commit()
         set_flash(request, "El estado de la solicitud fue actualizado.")
         return RedirectResponse("/informacion", status_code=303)
