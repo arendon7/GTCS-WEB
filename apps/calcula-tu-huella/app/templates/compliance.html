@@ -12,6 +12,35 @@
     <button class="button secondary" type="submit">Cambiar</button>
   </form>
 </section>
+<section class="panel" aria-labelledby="regulatory-guidance-title">
+  <div class="panel-heading">
+    <div><span class="eyebrow">ORIENTACIÓN REGULATORIA · CONSULTADA 11/12/2026</span><h2 id="regulatory-guidance-title">RUA, RETC y ROE</h2></div>
+  </div>
+  <div class="compliance-list">
+    <article class="compliance-item">
+      <div class="compliance-copy">
+        <strong>RUA: revisar la aplicabilidad por establecimiento</strong>
+        <p>IDEAM indica que el RUA se diligencia por establecimiento cuando se requieren licencias, permisos, concesiones o autorizaciones ambientales para uso de recursos naturales, o cuando el establecimiento está obligado a reportar RESPEL. Verifica la situación de cada sede, sus permisos y la generación de residuos peligrosos; algunas autoridades pueden aplicar requisitos adicionales a microgeneradores.</p>
+        <small><a href="https://www.ideam.gov.co/atencion-y-servicios-a-la-ciudadania/preguntas-frecuentes/cuales-establecimientos-estan-sujetos-inscripcion-diligenciamiento-y" target="_blank" rel="noopener">Criterios de aplicabilidad · IDEAM</a></small>
+      </div>
+    </article>
+    <article class="compliance-item">
+      <div class="compliance-copy">
+        <strong>RETC: integrado en el RUA</strong>
+        <p>El IDEAM describe el RETC como parte integral del RUA; el establecimiento obligado informa allí emisiones y transferencias. La plataforma debe evitar presentarlo como un registro separado que haya que diligenciar de nuevo.</p>
+        <small><a href="https://www.ideam.gov.co/nuestra-entidad/estudios-ambientales/registros-ambientales/rua/que-es" target="_blank" rel="noopener">Qué es el RUA y cómo integra el RETC · IDEAM</a></small>
+      </div>
+    </article>
+    <article class="compliance-item">
+      <div class="compliance-copy">
+        <strong>ROE: confirmar acto vigente antes de concluir obligación</strong>
+        <p>La página consultada de MinAmbiente aún muestra la invitación al piloto de 2025; el Ministerio también publicó en julio de 2026 un proyecto de reglamentación para comentarios. Estos antecedentes no bastan para concluir qué empresa debe reportar hoy. Verifica el acto final vigente, sus sujetos y umbrales antes de marcar una obligación.</p>
+        <small><a href="https://www.minambiente.gov.co/reporte-obligatorio-de-emisiones-de-gases-de-efecto-invernadero-roe/" target="_blank" rel="noopener">Página oficial del ROE · MinAmbiente</a> · <a href="https://dev.minambiente.gov.co/consulta/por-la-cual-se-reglamenta-el-reporte-obligatorio-de-emisiones-de-gases-de-efecto-invernadero-roe-se-adoptan-el-protocolo-de-cuantificacion-y-reporte-de-emisiones-del-roe-la-guia-tecnica-d/" target="_blank" rel="noopener">Proyecto en consulta · MinAmbiente</a></small>
+      </div>
+    </article>
+  </div>
+  <p class="muted">Esta orientación ayuda a organizar la revisión; no determina obligaciones ni reemplaza la validación de la autoridad ambiental o asesoría jurídica.</p>
+</section>
 {% for framework, framework_rows in by_framework.items() %}
 <section class="panel">
   <div class="panel-heading"><div><span class="eyebrow">{{ framework }}</span><h2>{{ framework_rows|length }} controles</h2></div></div>
