@@ -190,3 +190,55 @@ def test_v022_factor_selection_prioritizes_formal_over_demo():
         assert candidates[0]["version"].factor.name == "Electricidad SIN Colombia · inventarios 2024"
         assert candidates[0]["documentation"].reporting_use == "Formal"
         assert candidates[0]["score"] > candidates[-1]["score"]
+
+
+def test_v022_formal_factor_use_requires_complete_traceability():
+    with SessionLocal() as session:
+        demo = session.scalar(
+            select(FactorDocumentation).where(FactorDocumentation.reporting_use == "Demostrativo")
+        )
+        formal = session.scalar(
+            select(FactorDocumentation)
+            .join(EmissionFactorVersion)
+            .join(EmissionFactor)
+            .where(EmissionFactor.name == "Electricidad SIN Colombia · inventarios 2024")
+        )
+        assert demo is not None
+        assert formal is not None
+        demo_id = demo.id
+        formal_id = formal.id
+
+    with TestClient(app) as client:
+        login(client, "revisor@calculatuhuella.local")
+        rejected = client.post(
+            f"/metodologia/nucleo/factores/{demo_id}/revisar",
+            data={
+                "review_status": "Aprobado documentalmente",
+                "quality_grade": "A",
+                "reporting_use": "Formal",
+                "restriction_notes": "",
+            },
+            follow_redirects=True,
+        )
+        assert rejected.status_code == 200
+        assert "No se puede marcar el factor como Formal" in rejected.text
+
+        accepted = client.post(
+            f"/metodologia/nucleo/factores/{formal_id}/revisar",
+            data={
+                "review_status": "Aprobado documentalmente",
+                "quality_grade": "A",
+                "reporting_use": "Formal",
+                "restriction_notes": "Aplicar solo a electricidad adquirida del SIN.",
+            },
+            follow_redirects=False,
+        )
+        assert accepted.status_code == 303
+
+    with SessionLocal() as session:
+        demo = session.get(FactorDocumentation, demo_id)
+        formal = session.get(FactorDocumentation, formal_id)
+        assert demo.reporting_use == "Demostrativo"
+        assert demo.review_status == "Demostrativo"
+        assert formal.reporting_use == "Formal"
+        assert formal.review_status == "Aprobado documentalmente"
