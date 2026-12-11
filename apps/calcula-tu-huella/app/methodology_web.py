@@ -74,6 +74,41 @@ def register_methodology_core_routes(app, templates, common_context, require_use
         documentation = session.get(FactorDocumentation, documentation_id)
         if not documentation:
             raise HTTPException(404, "Documentación de factor no encontrada")
+        if reporting_use == "Formal":
+            version = documentation.factor_version
+            source = documentation.source_document
+            missing = []
+            if review_status != "Aprobado documentalmente":
+                missing.append("revisión documental aprobada")
+            if version.status != "Aprobado":
+                missing.append("versión del factor aprobada")
+            if not source or not source.source_url.strip():
+                missing.append("fuente primaria con enlace")
+            if not documentation.page_reference.strip():
+                missing.append("página o sección")
+            if not documentation.table_reference.strip():
+                missing.append("tabla o referencia puntual")
+            if documentation.data_year is None:
+                missing.append("año del dato")
+            if documentation.source_value is None:
+                missing.append("valor original")
+            if not documentation.source_unit.strip():
+                missing.append("unidad original")
+            if not documentation.conversion_expression.strip():
+                missing.append("conversión reproducible")
+            if not version.geographic_scope.strip():
+                missing.append("cobertura geográfica")
+            if not version.technology_scope.strip():
+                missing.append("alcance tecnológico")
+            if not documentation.restriction_notes.strip():
+                missing.append("restricciones y límites de uso")
+            if missing:
+                set_flash(
+                    request,
+                    "No se puede marcar el factor como Formal. Completa: " + ", ".join(missing) + ".",
+                    "error",
+                )
+                return RedirectResponse("/metodologia/nucleo#factores", status_code=303)
         previous = f"{documentation.review_status} · {documentation.reporting_use} · {documentation.quality_grade}"
         documentation.review_status = review_status
         documentation.quality_grade = quality_grade
