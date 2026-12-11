@@ -46,6 +46,15 @@
     <div><span class="eyebrow">REVISIÓN POR SEDE</span><h2 id="regulatory-applicability-title">Aplicabilidad RUA/RETC y ROE</h2></div>
   </div>
   <p class="muted">Registra la revisión del equipo para cada establecimiento incluido. La plataforma organiza el seguimiento; no determina obligaciones regulatorias.</p>
+  <div class="metric-grid">
+    {% for program, summary in regulatory_summary.items() %}
+    <article class="metric-card">
+      <span class="eyebrow">{{ program }}</span>
+      <strong>{{ summary.recorded }} / {{ summary.total }}</strong>
+      <span>evaluaciones registradas · {{ summary.pending }} pendientes de revisión</span>
+    </article>
+    {% endfor %}
+  </div>
   {% if regulatory_rows %}
   <div class="compliance-list">
     {% for item in regulatory_rows %}
