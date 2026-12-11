@@ -18,7 +18,7 @@
   <article class="mini-card"><small>REGISTROS</small><strong>{{ records|length }}</strong><p>Datos de actividad</p></article>
   <article class="mini-card"><small>EVIDENCIAS</small><strong>{{ documents|length }}</strong><p>Archivos protegidos</p></article>
   <article class="mini-card"><small>CALIDAD A–B</small><strong>{{ quality_counts.A + quality_counts.B }}</strong><p>Datos confiables</p></article>
-  <article class="mini-card"><small>SOLICITUDES ABIERTAS</small><strong>{{ requests|rejectattr('status','equalto','Completado')|list|length }}</strong><p>Requieren gestión</p></article>
+  <article class="mini-card"><small>SOLICITUDES ABIERTAS</small><strong>{{ requests|rejectattr('status','in',['Completado','Cerrada con pendientes'])|list|length }}</strong><p>Requieren gestión</p></article>
 </div>
 
 {% if not records %}
