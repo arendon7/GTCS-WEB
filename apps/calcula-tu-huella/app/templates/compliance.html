@@ -41,6 +41,41 @@
   </div>
   <p class="muted">Esta orientación ayuda a organizar la revisión; no determina obligaciones ni reemplaza la validación de la autoridad ambiental o asesoría jurídica.</p>
 </section>
+<section class="panel" id="regulatory-applicability" aria-labelledby="regulatory-applicability-title">
+  <div class="panel-heading">
+    <div><span class="eyebrow">REVISIÓN POR SEDE</span><h2 id="regulatory-applicability-title">Aplicabilidad RUA/RETC y ROE</h2></div>
+  </div>
+  <p class="muted">Registra la revisión del equipo para cada establecimiento incluido. La plataforma organiza el seguimiento; no determina obligaciones regulatorias.</p>
+  {% if regulatory_rows %}
+  <div class="compliance-list">
+    {% for item in regulatory_rows %}
+    <article class="compliance-item">
+      <div class="compliance-copy">
+        <strong>{{ item.facility.name }} · {{ item.program }}</strong>
+        <p>{% if item.review %}Estado: {{ item.review.status }} · Responsable: {{ item.review.owner }}{% if item.review.evidence %} · Evidencia: {{ item.review.evidence.name }}{% endif %}{% else %}Sin evaluación registrada{% endif %}</p>
+        {% if item.review and item.review.notes %}<small>{{ item.review.notes }}</small>{% endif %}
+      </div>
+      {% if user.can_manage_compliance %}
+      <form action="/cumplimiento/aplicabilidad/{{ item.facility.id }}/{{ item.program }}" method="post" class="compact-form compliance-form">
+        <input type="hidden" name="inventory_id" value="{{ inventory.id }}">
+        <label>Estado
+          <select name="status">
+            {% for option in ["Pendiente", "En revisión", "Aplicable", "No aplicable", "Reportado"] %}<option value="{{ option }}" {% if item.review and item.review.status == option %}selected{% elif not item.review and option == "Pendiente" %}selected{% endif %}>{{ option }}</option>{% endfor %}
+          </select>
+        </label>
+        <label>Responsable<input name="owner" maxlength="140" value="{{ item.review.owner if item.review else 'Responsable ambiental' }}"></label>
+        <label>Evidencia
+          <select name="evidence_id"><option value="">Sin vincular</option>{% for doc in documents %}<option value="{{ doc.id }}" {% if item.review and item.review.evidence_id == doc.id %}selected{% endif %}>{{ doc.name }}</option>{% endfor %}</select>
+        </label>
+        <label>Justificación o nota<textarea name="notes" rows="2" maxlength="4000">{{ item.review.notes if item.review else '' }}</textarea></label>
+        <button class="button secondary small" type="submit">Guardar revisión</button>
+      </form>
+      {% else %}<div class="callout"><strong>Consulta de solo lectura.</strong></div>{% endif %}
+    </article>
+    {% endfor %}
+  </div>
+  {% else %}<p class="empty-state">No hay sedes incluidas en este inventario para evaluar.</p>{% endif %}
+</section>
 {% for framework, framework_rows in by_framework.items() %}
 <section class="panel">
   <div class="panel-heading"><div><span class="eyebrow">{{ framework }}</span><h2>{{ framework_rows|length }} controles</h2></div></div>
