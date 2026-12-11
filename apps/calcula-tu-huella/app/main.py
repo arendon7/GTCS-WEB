@@ -2337,15 +2337,31 @@ def regulatory_applicability_update(
         RegulatoryApplicabilityReview.facility_id == facility_id,
         RegulatoryApplicabilityReview.program == program,
     ))
+    previous_value = (
+        f"Estado={review.status}; responsable={review.owner}; evidencia={review.evidence_id or 'ninguna'}"
+        if review else "Sin evaluación previa"
+    )
     if review is None:
         review = RegulatoryApplicabilityReview(inventory_id=inventory.id, facility_id=facility_id, program=program)
         session.add(review)
+    normalized_owner = owner.strip()[:140] or "Responsable ambiental"
     review.status = status
-    review.owner = owner.strip()[:140] or "Responsable ambiental"
+    review.owner = normalized_owner
     review.evidence_id = evidence.id if evidence else None
     review.notes = notes.strip()
     review.updated_by = str(user["email"])
-    add_audit(session, int(user["organization_id"]), str(user["email"]), "EVALUAR", "Aplicabilidad regulatoria", f"{program} · sede {facility_id}", f"Estado {status}")
+    new_value = f"Estado={status}; responsable={normalized_owner}; evidencia={evidence.id if evidence else 'ninguna'}; justificación={'Sí' if notes.strip() else 'No'}"
+    add_audit(
+        session,
+        int(user["organization_id"]),
+        str(user["email"]),
+        "EVALUAR",
+        "Aplicabilidad regulatoria",
+        f"{program} · sede {facility_id}",
+        "Se guardó revisión por sede",
+        previous_value=previous_value,
+        new_value=new_value,
+    )
     session.commit()
     set_flash(request, "Revisión de aplicabilidad guardada. La determinación corresponde al equipo responsable.")
     return RedirectResponse(f"/cumplimiento?inventory_id={inventory.id}#regulatory-applicability", status_code=303)
