@@ -77,6 +77,7 @@
           <select name="evidence_id"><option value="">Sin vincular</option>{% for doc in documents %}<option value="{{ doc.id }}" {% if item.review and item.review.evidence_id == doc.id %}selected{% endif %}>{{ doc.name }}</option>{% endfor %}</select>
         </label>
         <label>Justificación o nota<textarea name="notes" rows="2" maxlength="4000">{{ item.review.notes if item.review else '' }}</textarea></label>
+        <small class="muted">{% if item.program == "RUA-RETC" %}Para esta sede, registra permisos o autorizaciones, situación RESPEL y requerimientos de la autoridad que se revisaron.{% else %}Registra el acto vigente consultado, el criterio aplicado y la fecha de revisión; deja la obligación en evaluación si falta verificarlo.{% endif %}</small>
         <button class="button secondary small" type="submit">Guardar revisión</button>
       </form>
       {% else %}<div class="callout"><strong>Consulta de solo lectura.</strong></div>{% endif %}
