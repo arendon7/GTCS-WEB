@@ -235,6 +235,26 @@ class ComplianceAssessment(Base):
     requirement: Mapped[ComplianceRequirement] = relationship(back_populates="assessments")
     evidence: Mapped[EvidenceDocument | None] = relationship()
 
+
+class RegulatoryApplicabilityReview(Base):
+    __tablename__ = "regulatory_applicability_reviews"
+    __table_args__ = (UniqueConstraint("inventory_id", "facility_id", "program", name="uq_regulatory_review_inventory_facility_program"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    inventory_id: Mapped[int] = mapped_column(ForeignKey("inventories.id"), index=True)
+    facility_id: Mapped[int] = mapped_column(ForeignKey("facilities.id"), index=True)
+    program: Mapped[str] = mapped_column(String(40))
+    status: Mapped[str] = mapped_column(String(40), default="Pendiente")
+    owner: Mapped[str] = mapped_column(String(140), default="Responsable ambiental")
+    evidence_id: Mapped[int | None] = mapped_column(ForeignKey("evidence_documents.id"), nullable=True)
+    notes: Mapped[str] = mapped_column(Text, default="")
+    updated_by: Mapped[str] = mapped_column(String(180), default="sistema")
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(UTC), onupdate=lambda: datetime.now(UTC))
+
+    inventory: Mapped[Inventory] = relationship()
+    facility: Mapped[Facility] = relationship()
+    evidence: Mapped[EvidenceDocument | None] = relationship()
+
 class DocumentControlRecord(Base):
     __tablename__ = "document_control_records"
     __table_args__ = (UniqueConstraint("organization_id", "document_code", name="uq_document_control_org_code"),)

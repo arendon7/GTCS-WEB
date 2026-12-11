@@ -1768,3 +1768,15 @@ def test_v020_disclosure_approval_requires_approval_capability():
         statement = session.scalar(select(ClimateDisclosureStatement).where(ClimateDisclosureStatement.organization_id == 1))
         assert statement.status == "Aprobada"
         assert statement.approved_by == "revisor@calculatuhuella.local"
+
+
+def test_compliance_page_shows_sourced_roe_rua_guidance():
+    with TestClient(app) as client:
+        login(client, "consultor@calculatuhuella.local")
+        response = client.get("/cumplimiento")
+
+    assert response.status_code == 200
+    assert "RUA, RETC y ROE" in response.text
+    assert "revisar la aplicabilidad por establecimiento" in response.text
+    assert "no determina obligaciones" in response.text
+    assert "Proyecto en consulta" in response.text

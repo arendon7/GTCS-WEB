@@ -12,6 +12,81 @@
     <button class="button secondary" type="submit">Cambiar</button>
   </form>
 </section>
+<section class="panel" aria-labelledby="regulatory-guidance-title">
+  <div class="panel-heading">
+    <div><span class="eyebrow">ORIENTACIÓN REGULATORIA · CONSULTADA 11/12/2026</span><h2 id="regulatory-guidance-title">RUA, RETC y ROE</h2></div>
+  </div>
+  <div class="compliance-list">
+    <article class="compliance-item">
+      <div class="compliance-copy">
+        <strong>RUA: revisar la aplicabilidad por establecimiento</strong>
+        <p>IDEAM indica que el RUA se diligencia por establecimiento cuando se requieren licencias, permisos, concesiones o autorizaciones ambientales para uso de recursos naturales, o cuando el establecimiento está obligado a reportar RESPEL. Verifica la situación de cada sede, sus permisos y la generación de residuos peligrosos; algunas autoridades pueden aplicar requisitos adicionales a microgeneradores.</p>
+        <small><a href="https://www.ideam.gov.co/atencion-y-servicios-a-la-ciudadania/preguntas-frecuentes/cuales-establecimientos-estan-sujetos-inscripcion-diligenciamiento-y" target="_blank" rel="noopener">Criterios de aplicabilidad · IDEAM</a></small>
+      </div>
+    </article>
+    <article class="compliance-item">
+      <div class="compliance-copy">
+        <strong>RETC: integrado en el RUA</strong>
+        <p>El IDEAM describe el RETC como parte integral del RUA; el establecimiento obligado informa allí emisiones y transferencias. Por tanto, el RETC se informa dentro del RUA y no requiere una segunda herramienta de registro.</p>
+        <small><a href="https://www.ideam.gov.co/nuestra-entidad/estudios-ambientales/registros-ambientales/rua/que-es" target="_blank" rel="noopener">Qué es el RUA y cómo integra el RETC · IDEAM</a></small>
+      </div>
+    </article>
+    <article class="compliance-item">
+      <div class="compliance-copy">
+        <strong>ROE: confirmar acto vigente antes de concluir obligación</strong>
+        <p>La página consultada de MinAmbiente aún muestra la invitación al piloto de 2025; el Ministerio también publicó en julio de 2026 un proyecto de reglamentación para comentarios. Estos antecedentes no bastan para concluir qué empresa debe reportar hoy. Verifica el acto final vigente, sus sujetos y umbrales antes de marcar una obligación.</p>
+        <small><a href="https://www.minambiente.gov.co/reporte-obligatorio-de-emisiones-de-gases-de-efecto-invernadero-roe/" target="_blank" rel="noopener">Página oficial del ROE · MinAmbiente</a> · <a href="https://dev.minambiente.gov.co/consulta/por-la-cual-se-reglamenta-el-reporte-obligatorio-de-emisiones-de-gases-de-efecto-invernadero-roe-se-adoptan-el-protocolo-de-cuantificacion-y-reporte-de-emisiones-del-roe-la-guia-tecnica-d/" target="_blank" rel="noopener">Proyecto en consulta · MinAmbiente</a></small>
+      </div>
+    </article>
+  </div>
+  <p class="muted">Esta orientación ayuda a organizar la revisión; no determina obligaciones ni reemplaza la validación de la autoridad ambiental o asesoría jurídica.</p>
+</section>
+<section class="panel" id="regulatory-applicability" aria-labelledby="regulatory-applicability-title">
+  <div class="panel-heading">
+    <div><span class="eyebrow">REVISIÓN POR SEDE</span><h2 id="regulatory-applicability-title">Aplicabilidad RUA/RETC y ROE</h2></div>
+  </div>
+  <p class="muted">Registra la revisión del equipo para cada establecimiento incluido. La plataforma organiza el seguimiento; no determina obligaciones regulatorias.</p>
+  <div class="metrics-grid">
+    {% for program, summary in regulatory_summary.items() %}
+    <article class="metric-card">
+      <span class="eyebrow">{{ program }}</span>
+      <strong>{{ summary.recorded }} / {{ summary.total }}</strong>
+      <span>evaluaciones registradas · {{ summary.pending }} pendientes de revisión</span>
+    </article>
+    {% endfor %}
+  </div>
+  {% if regulatory_rows %}
+  <div class="compliance-list">
+    {% for item in regulatory_rows %}
+    <article class="compliance-item">
+      <div class="compliance-copy">
+        <strong>{{ item.facility.name }} · {{ item.program }}</strong>
+        <p>{% if item.review %}Estado: {{ item.review.status }} · Responsable: {{ item.review.owner }}{% if item.review.evidence %} · Evidencia: {{ item.review.evidence.name }}{% endif %}{% else %}Sin evaluación registrada{% endif %}</p>
+        {% if item.review and item.review.notes %}<small>{{ item.review.notes }}</small>{% endif %}
+        {% if item.review %}<small>Registró {{ item.review.updated_by }} · {{ item.review.updated_at.strftime("%d/%m/%Y %H:%M") }}</small>{% endif %}
+      </div>
+      {% if user.can_manage_compliance %}
+      <form action="/cumplimiento/aplicabilidad/{{ item.facility.id }}/{{ item.program }}" method="post" class="compact-form compliance-form">
+        <input type="hidden" name="inventory_id" value="{{ inventory.id }}">
+        <label>Estado
+          <select name="status">
+            {% for option in ["Pendiente", "En revisión", "Aplicable", "No aplicable", "Reportado"] %}<option value="{{ option }}" {% if item.review and item.review.status == option %}selected{% elif not item.review and option == "Pendiente" %}selected{% endif %}>{{ option }}</option>{% endfor %}
+          </select>
+        </label>
+        <label>Responsable<input name="owner" maxlength="140" value="{{ item.review.owner if item.review else 'Responsable ambiental' }}"></label>
+        <label>Evidencia
+          <select name="evidence_id"><option value="">Sin vincular</option>{% for doc in documents %}<option value="{{ doc.id }}" {% if item.review and item.review.evidence_id == doc.id %}selected{% endif %}>{{ doc.name }}</option>{% endfor %}</select>
+        </label>
+        <label>Justificación o nota<textarea name="notes" rows="2" maxlength="4000">{{ item.review.notes if item.review else '' }}</textarea></label>
+        <small class="muted">{% if item.program == "RUA-RETC" %}Para esta sede, registra permisos o autorizaciones, situación RESPEL y requerimientos de la autoridad que se revisaron.{% else %}Registra el acto vigente consultado, el criterio aplicado y la fecha de revisión; deja la obligación en evaluación si falta verificarlo.{% endif %}</small>
+        <button class="button secondary small" type="submit">Guardar revisión</button>
+      </form>
+      {% else %}<div class="callout"><strong>Consulta de solo lectura.</strong></div>{% endif %}
+    </article>
+    {% endfor %}
+  </div>
+  {% else %}<p class="empty-state">No hay sedes incluidas en este inventario para evaluar.</p>{% endif %}
+</section>
 {% for framework, framework_rows in by_framework.items() %}
 <section class="panel">
   <div class="panel-heading"><div><span class="eyebrow">{{ framework }}</span><h2>{{ framework_rows|length }} controles</h2></div></div>

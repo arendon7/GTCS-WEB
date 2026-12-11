@@ -65,6 +65,7 @@ from .methodology import (
     BaseYearRecalculation,
     ComplianceRequirement,
     ComplianceAssessment,
+    RegulatoryApplicabilityReview,
     DocumentControlRecord,
 )
 
@@ -193,6 +194,7 @@ __all__ = [
     "BaseYearRecalculation",
     "ComplianceRequirement",
     "ComplianceAssessment",
+    "RegulatoryApplicabilityReview",
     "DocumentControlRecord",
     "CommercialReadinessItem",
     "ServicePlan",

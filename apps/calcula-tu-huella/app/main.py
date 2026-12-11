@@ -55,6 +55,7 @@ from .database import (
     InventoryMethodologySnapshot,
     ComplianceRequirement,
     ComplianceAssessment,
+    RegulatoryApplicabilityReview,
     DocumentControlRecord,
     CommercialReadinessItem,
     ServicePlan,
@@ -2265,7 +2266,26 @@ def compliance_page(request: Request, inventory_id: int | None = None, session: 
     by_framework = {}
     for row in rows:
         by_framework.setdefault(row.requirement.framework, []).append(row)
-    return templates.TemplateResponse(request=request, name="compliance.html", context=common_context(request, session, user, "compliance", inventory=inventory, inventories=inventories, rows=rows, by_framework=by_framework, compliance_score=score, documents=inventory.documents))
+    reviews = list(session.scalars(
+        select(RegulatoryApplicabilityReview)
+        .where(RegulatoryApplicabilityReview.inventory_id == inventory.id)
+        .options(selectinload(RegulatoryApplicabilityReview.facility), selectinload(RegulatoryApplicabilityReview.evidence))
+    ))
+    reviews_by_key = {(row.facility_id, row.program): row for row in reviews}
+    regulatory_rows = [
+        {"facility": link.facility, "program": program, "review": reviews_by_key.get((link.facility_id, program))}
+        for link in inventory.facility_links if link.included
+        for program in ("RUA-RETC", "ROE")
+    ]
+    regulatory_summary = {
+        program: {
+            "total": sum(1 for item in regulatory_rows if item["program"] == program),
+            "recorded": sum(1 for item in regulatory_rows if item["program"] == program and item["review"] is not None),
+            "pending": sum(1 for item in regulatory_rows if item["program"] == program and (item["review"] is None or item["review"].status in {"Pendiente", "En revisión"})),
+        }
+        for program in ("RUA-RETC", "ROE")
+    }
+    return templates.TemplateResponse(request=request, name="compliance.html", context=common_context(request, session, user, "compliance", inventory=inventory, inventories=inventories, rows=rows, by_framework=by_framework, compliance_score=score, documents=inventory.documents, regulatory_rows=regulatory_rows, regulatory_summary=regulatory_summary))
 
 @app.post("/cumplimiento/{assessment_id}/actualizar")
 def compliance_update(assessment_id: int, request: Request, status: str = Form(...), owner: str = Form("Responsable ambiental"), evidence_id: int | None = Form(None), notes: str = Form(""), session: Session = Depends(get_db), user: dict = Depends(require_user)):
@@ -2288,6 +2308,74 @@ def compliance_update(assessment_id: int, request: Request, status: str = Form(.
     session.commit()
     set_flash(request, "Evaluación de cumplimiento actualizada.")
     return RedirectResponse(f"/cumplimiento?inventory_id={assessment.inventory_id}", status_code=303)
+
+@app.post("/cumplimiento/aplicabilidad/{facility_id}/{program}")
+def regulatory_applicability_update(
+    facility_id: int,
+    program: str,
+    request: Request,
+    inventory_id: int = Form(...),
+    status: str = Form(...),
+    owner: str = Form("Responsable ambiental"),
+    evidence_id: int | None = Form(None),
+    notes: str = Form(""),
+    session: Session = Depends(get_db),
+    user: dict = Depends(require_user),
+):
+    ensure_capability(user, "manage_compliance")
+    inventory = get_inventory(session, user, inventory_id)
+    if program not in {"RUA-RETC", "ROE"}:
+        raise HTTPException(400, "Programa regulatorio inválido")
+    if status not in {"Pendiente", "En revisión", "Aplicable", "No aplicable", "Reportado"}:
+        raise HTTPException(400, "Estado de aplicabilidad inválido")
+    if not any(link.facility_id == facility_id and link.included for link in inventory.facility_links):
+        raise HTTPException(404, "La sede no está incluida en este inventario")
+    if status in {"Aplicable", "No aplicable"} and not notes.strip():
+        raise HTTPException(400, "Agrega la justificación de la decisión humana antes de guardar")
+    if evidence_id:
+        evidence = session.scalar(select(EvidenceDocument).where(EvidenceDocument.id == evidence_id, EvidenceDocument.inventory_id == inventory.id))
+        if not evidence:
+            raise HTTPException(400, "La evidencia debe pertenecer al inventario seleccionado")
+    else:
+        evidence = None
+    review = session.scalar(select(RegulatoryApplicabilityReview).where(
+        RegulatoryApplicabilityReview.inventory_id == inventory.id,
+        RegulatoryApplicabilityReview.facility_id == facility_id,
+        RegulatoryApplicabilityReview.program == program,
+    ))
+    if status == "Reportado":
+        if review is None or review.status not in {"Aplicable", "Reportado"}:
+            raise HTTPException(400, "Marca y justifica primero la aplicabilidad antes de registrar un reporte")
+        if evidence is None:
+            raise HTTPException(400, "Vincula evidencia del reporte antes de marcarlo como reportado")
+    previous_value = (
+        f"Estado={review.status}; responsable={review.owner}; evidencia={review.evidence_id or 'ninguna'}"
+        if review else "Sin evaluación previa"
+    )
+    if review is None:
+        review = RegulatoryApplicabilityReview(inventory_id=inventory.id, facility_id=facility_id, program=program)
+        session.add(review)
+    normalized_owner = owner.strip()[:140] or "Responsable ambiental"
+    review.status = status
+    review.owner = normalized_owner
+    review.evidence_id = evidence.id if evidence else None
+    review.notes = notes.strip()
+    review.updated_by = str(user["email"])
+    new_value = f"Estado={status}; responsable={normalized_owner}; evidencia={evidence.id if evidence else 'ninguna'}; justificación={'Sí' if notes.strip() else 'No'}"
+    add_audit(
+        session,
+        int(user["organization_id"]),
+        str(user["email"]),
+        "EVALUAR",
+        "Aplicabilidad regulatoria",
+        f"{program} · sede {facility_id}",
+        "Se guardó revisión por sede",
+        previous_value=previous_value,
+        new_value=new_value,
+    )
+    session.commit()
+    set_flash(request, "Revisión de aplicabilidad guardada. La determinación corresponde al equipo responsable.")
+    return RedirectResponse(f"/cumplimiento?inventory_id={inventory.id}#regulatory-applicability", status_code=303)
 
 @app.get("/gobierno-metodologico", response_class=HTMLResponse)
 def methodology_governance_page(request: Request, session: Session = Depends(get_db), user: dict = Depends(require_user)):
