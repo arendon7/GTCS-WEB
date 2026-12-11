@@ -135,12 +135,17 @@ def register_information_routes(
         if not item:
             raise HTTPException(404, "Solicitud no encontrada")
         ensure_inventory_editable(item.inventory)
-        allowed = {"Pendiente", "En preparación", "Cargado", "En revisión", "Completado", "Devuelto"}
+        allowed = {"Pendiente", "En preparación", "Cargado", "En revisión", "Completado", "Devuelto", "Cerrada con pendientes"}
         if status not in allowed:
             raise HTTPException(400, "Estado inválido")
+        terminal_statuses = {"Completado", "Cerrada con pendientes"}
+        if item.status in terminal_statuses and status not in terminal_statuses and not user["can_manage_sources"]:
+            raise HTTPException(403, "Solo Administración o Consultoría puede reabrir una solicitud cerrada")
+        was_terminal = item.status in terminal_statuses
         item.status = status
-        item.completed_at = datetime.now(UTC) if status == "Completado" else None
-        add_audit(session, int(user["organization_id"]), str(user["email"]), "ACTUALIZAR", "Solicitud", item.title, f"Estado: {status}")
+        item.completed_at = datetime.now(UTC) if status in terminal_statuses else None
+        action = "REABRIR" if was_terminal and status not in terminal_statuses else "ACTUALIZAR"
+        add_audit(session, int(user["organization_id"]), str(user["email"]), action, "Solicitud", item.title, f"Estado: {status}")
         session.commit()
         set_flash(request, "El estado de la solicitud fue actualizado.")
         return RedirectResponse("/informacion", status_code=303)

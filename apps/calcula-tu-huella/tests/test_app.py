@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import UTC, date, datetime
 from io import BytesIO
 import zipfile
 
@@ -10,6 +10,8 @@ from sqlalchemy import delete, func, select
 from app.calculations import convert_value, recalculate_source
 from app.database import (
     ActivityData,
+    DataRequest,
+    AuditEvent,
     Base,
     EmissionCalculation,
     EmissionSource,
@@ -1768,3 +1770,72 @@ def test_v020_disclosure_approval_requires_approval_capability():
         statement = session.scalar(select(ClimateDisclosureStatement).where(ClimateDisclosureStatement.organization_id == 1))
         assert statement.status == "Aprobada"
         assert statement.approved_by == "revisor@calculatuhuella.local"
+
+
+def test_completed_information_request_can_only_be_reopened_by_consulting_roles():
+    with SessionLocal() as session:
+        request_item = session.scalar(select(DataRequest).where(DataRequest.inventory_id == 1))
+        request_item.status = "Completado"
+        request_item.completed_at = datetime.now(UTC)
+        request_id = request_item.id
+        session.commit()
+
+    with TestClient(app) as client:
+        login(client, "cliente@calculatuhuella.local")
+        denied = client.post(
+            f"/informacion/solicitudes/{request_id}/estado",
+            data={"status": "Pendiente"},
+            follow_redirects=False,
+        )
+        assert denied.status_code == 403
+        client.post("/logout")
+        login(client, "consultor@calculatuhuella.local")
+        reopened = client.post(
+            f"/informacion/solicitudes/{request_id}/estado",
+            data={"status": "Pendiente"},
+            follow_redirects=False,
+        )
+        assert reopened.status_code == 303
+
+    with SessionLocal() as session:
+        request_item = session.get(DataRequest, request_id)
+        assert request_item.status == "Pendiente"
+        assert request_item.completed_at is None
+        assert session.scalar(select(AuditEvent).where(AuditEvent.entity_type == "Solicitud", AuditEvent.action == "REABRIR"))
+
+
+def test_closed_with_pending_request_can_be_reopened_by_consultant_only():
+    with SessionLocal() as session:
+        request_item = session.scalar(select(DataRequest).where(DataRequest.inventory_id == 1))
+        request_item.status = "Cerrada con pendientes"
+        request_item.completed_at = datetime.now(UTC)
+        request_id = request_item.id
+        session.commit()
+
+    with TestClient(app) as client:
+        login(client, "cliente@calculatuhuella.local")
+        denied = client.post(
+            f"/informacion/solicitudes/{request_id}/estado",
+            data={"status": "Pendiente"},
+            follow_redirects=False,
+        )
+        assert denied.status_code == 403
+        client.post("/logout")
+        login(client, "consultor@calculatuhuella.local")
+        reopened = client.post(
+            f"/informacion/solicitudes/{request_id}/estado",
+            data={"status": "Pendiente"},
+            follow_redirects=False,
+        )
+        assert reopened.status_code == 303
+
+    with SessionLocal() as session:
+        request_item = session.get(DataRequest, request_id)
+        assert request_item.status == "Pendiente"
+        assert request_item.completed_at is None
+        assert session.scalar(
+            select(AuditEvent).where(
+                AuditEvent.entity_type == "Solicitud",
+                AuditEvent.action == "REABRIR",
+            )
+        ) is not None
