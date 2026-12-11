@@ -2277,7 +2277,15 @@ def compliance_page(request: Request, inventory_id: int | None = None, session: 
         for link in inventory.facility_links if link.included
         for program in ("RUA-RETC", "ROE")
     ]
-    return templates.TemplateResponse(request=request, name="compliance.html", context=common_context(request, session, user, "compliance", inventory=inventory, inventories=inventories, rows=rows, by_framework=by_framework, compliance_score=score, documents=inventory.documents, regulatory_rows=regulatory_rows))
+    regulatory_summary = {
+        program: {
+            "total": sum(1 for item in regulatory_rows if item["program"] == program),
+            "recorded": sum(1 for item in regulatory_rows if item["program"] == program and item["review"] is not None),
+            "pending": sum(1 for item in regulatory_rows if item["program"] == program and (item["review"] is None or item["review"].status in {"Pendiente", "En revisión"})),
+        }
+        for program in ("RUA-RETC", "ROE")
+    }
+    return templates.TemplateResponse(request=request, name="compliance.html", context=common_context(request, session, user, "compliance", inventory=inventory, inventories=inventories, rows=rows, by_framework=by_framework, compliance_score=score, documents=inventory.documents, regulatory_rows=regulatory_rows, regulatory_summary=regulatory_summary))
 
 @app.post("/cumplimiento/{assessment_id}/actualizar")
 def compliance_update(assessment_id: int, request: Request, status: str = Form(...), owner: str = Form("Responsable ambiental"), evidence_id: int | None = Form(None), notes: str = Form(""), session: Session = Depends(get_db), user: dict = Depends(require_user)):
