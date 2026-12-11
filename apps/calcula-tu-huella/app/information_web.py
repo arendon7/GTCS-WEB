@@ -135,11 +135,13 @@ def register_information_routes(
         if not item:
             raise HTTPException(404, "Solicitud no encontrada")
         ensure_inventory_editable(item.inventory)
-        allowed = {"Pendiente", "En preparación", "Cargado", "En revisión", "Completado", "Devuelto"}
+        allowed = {"Pendiente", "En preparación", "Cargado", "En revisión", "Completado", "Devuelto", "Cerrada con pendientes"}
         if status not in allowed:
             raise HTTPException(400, "Estado inválido")
+        if status == "Cerrada con pendientes" and user["role"] != "Administrador":
+            raise HTTPException(403, "Solo Administración puede cerrar una solicitud con pendientes")
         item.status = status
-        item.completed_at = datetime.now(UTC) if status == "Completado" else None
+        item.completed_at = datetime.now(UTC) if status in {"Completado", "Cerrada con pendientes"} else None
         add_audit(session, int(user["organization_id"]), str(user["email"]), "ACTUALIZAR", "Solicitud", item.title, f"Estado: {status}")
         session.commit()
         set_flash(request, "El estado de la solicitud fue actualizado.")

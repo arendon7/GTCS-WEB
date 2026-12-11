@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import UTC, date, datetime
 from io import BytesIO
 import zipfile
 
@@ -10,6 +10,7 @@ from sqlalchemy import delete, func, select
 from app.calculations import convert_value, recalculate_source
 from app.database import (
     ActivityData,
+    DataRequest,
     Base,
     EmissionCalculation,
     EmissionSource,
@@ -1768,3 +1769,32 @@ def test_v020_disclosure_approval_requires_approval_capability():
         statement = session.scalar(select(ClimateDisclosureStatement).where(ClimateDisclosureStatement.organization_id == 1))
         assert statement.status == "Aprobada"
         assert statement.approved_by == "revisor@calculatuhuella.local"
+
+
+
+def test_only_administrator_can_close_information_request_with_pending_items():
+    with SessionLocal() as session:
+        request_item = session.scalar(select(DataRequest).where(DataRequest.inventory_id == 1))
+        request_id = request_item.id
+
+    with TestClient(app) as client:
+        login(client, "consultor@calculatuhuella.local")
+        denied = client.post(
+            f"/informacion/solicitudes/{request_id}/estado",
+            data={"status": "Cerrada con pendientes"},
+            follow_redirects=False,
+        )
+        assert denied.status_code == 403
+        client.post("/logout")
+        login(client, "admin@calculatuhuella.local")
+        closed = client.post(
+            f"/informacion/solicitudes/{request_id}/estado",
+            data={"status": "Cerrada con pendientes"},
+            follow_redirects=False,
+        )
+        assert closed.status_code == 303
+
+    with SessionLocal() as session:
+        request_item = session.get(DataRequest, request_id)
+        assert request_item.status == "Cerrada con pendientes"
+        assert request_item.completed_at is not None
