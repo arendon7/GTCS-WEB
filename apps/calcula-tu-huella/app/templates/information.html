@@ -88,6 +88,7 @@
           <div><h3>{{ item.title }}</h3><p>{{ item.instructions }}</p><small>Fuente: {{ item.source_name or 'General' }} · Responsable: {{ item.requested_to }} · Vence {{ item.due_date.strftime('%d/%m/%Y') }}</small></div>
           <form method="post" action="/informacion/solicitudes/{{ item.id }}/estado" class="compact-status-form">
             <select name="status" aria-label="Estado de {{ item.title }}">{% for state in ['Pendiente','En preparación','Cargado','En revisión','Completado','Devuelto'] %}<option {% if item.status == state %}selected{% endif %}>{{ state }}</option>{% endfor %}{% if user.role == 'Administrador' %}<option {% if item.status == 'Cerrada con pendientes' %}selected{% endif %}>Cerrada con pendientes</option>{% endif %}</select>
+            {% if user.role == 'Administrador' %}<input name="reason" aria-label="Motivo del cierre con pendientes" maxlength="1000" placeholder="Motivo si cierras con pendientes">{% endif %}
             <button class="tiny-button">Guardar</button>
           </form>
         </article>
