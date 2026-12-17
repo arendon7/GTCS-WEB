@@ -11,6 +11,7 @@ from app.calculations import convert_value, recalculate_source
 from app.database import (
     ActivityData,
     DataRequest,
+    AuditEvent,
     Base,
     EmissionCalculation,
     EmissionSource,
@@ -1787,9 +1788,15 @@ def test_only_administrator_can_close_information_request_with_pending_items():
         assert denied.status_code == 403
         client.post("/logout")
         login(client, "admin@calculatuhuella.local")
-        closed = client.post(
+        missing_reason = client.post(
             f"/informacion/solicitudes/{request_id}/estado",
             data={"status": "Cerrada con pendientes"},
+            follow_redirects=False,
+        )
+        assert missing_reason.status_code == 400
+        closed = client.post(
+            f"/informacion/solicitudes/{request_id}/estado",
+            data={"status": "Cerrada con pendientes", "reason": "El área aún no entregó soportes del periodo."},
             follow_redirects=False,
         )
         assert closed.status_code == 303
@@ -1798,3 +1805,12 @@ def test_only_administrator_can_close_information_request_with_pending_items():
         request_item = session.get(DataRequest, request_id)
         assert request_item.status == "Cerrada con pendientes"
         assert request_item.completed_at is not None
+        event = session.scalar(
+            select(AuditEvent).where(
+                AuditEvent.entity_type == "Solicitud",
+                AuditEvent.action == "ACTUALIZAR",
+                AuditEvent.reason == "El área aún no entregó soportes del periodo.",
+            )
+        )
+        assert event is not None
+        assert event.detail.endswith("estado nuevo: Cerrada con pendientes")
