@@ -126,6 +126,7 @@ def register_information_routes(
         request_id: int,
         request: Request,
         status: str = Form(...),
+        reason: str = Form(""),
         session: Session = Depends(get_db),
         user: dict = Depends(require_user),
     ):
@@ -140,9 +141,21 @@ def register_information_routes(
             raise HTTPException(400, "Estado inválido")
         if status == "Cerrada con pendientes" and user["role"] != "Administrador":
             raise HTTPException(403, "Solo Administración puede cerrar una solicitud con pendientes")
+        if status == "Cerrada con pendientes" and not reason.strip():
+            raise HTTPException(400, "Registra el motivo del cierre con pendientes")
+        previous_status = item.status
         item.status = status
         item.completed_at = datetime.now(UTC) if status in {"Completado", "Cerrada con pendientes"} else None
-        add_audit(session, int(user["organization_id"]), str(user["email"]), "ACTUALIZAR", "Solicitud", item.title, f"Estado: {status}")
+        add_audit(
+            session,
+            int(user["organization_id"]),
+            str(user["email"]),
+            "ACTUALIZAR",
+            "Solicitud",
+            item.title,
+            f"Estado anterior: {previous_status}; estado nuevo: {status}",
+            reason=reason.strip(),
+        )
         session.commit()
         set_flash(request, "El estado de la solicitud fue actualizado.")
         return RedirectResponse("/informacion", status_code=303)
