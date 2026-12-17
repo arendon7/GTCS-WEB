@@ -66,3 +66,7 @@ cd CALCULAHUELLA
 ```
 
 Consulta `docs/DESARROLLO_LOCAL.md` para Docker, pruebas y persistencia.
+
+## Demo sintética aislada de Horizonte Claro
+
+Para reproducir el recorrido del Centro Médico sin importar la base local compartida, sigue [`docs/DEMO_HORIZONTE_CLARO_SINTETICO.md`](docs/DEMO_HORIZONTE_CLARO_SINTETICO.md). La semilla requiere una instancia local nueva, rechaza otras organizaciones, genera evidencia CSV de demostración y no crea factores ni cálculos de emisiones.
