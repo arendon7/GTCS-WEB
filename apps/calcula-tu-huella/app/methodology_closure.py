@@ -8,7 +8,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
-from .accounting import ACCOUNTING_TREATMENTS, SCOPE2_METHODS, balance_from_sources, is_gross_source, treatment_for
+from .accounting import ACCOUNTING_TREATMENTS, RESULT_CALCULATION_STATUSES, SCOPE2_METHODS, balance_from_sources, is_gross_source, treatment_for
 from .database import (
     ActivityData,
     BaseYearRecalculation,
@@ -109,14 +109,14 @@ def uncertainty_summary(session: Session, inventory: Inventory) -> dict[str, Any
         select(EmissionCalculation)
         .join(ActivityData, EmissionCalculation.activity_data_id == ActivityData.id)
         .join(EmissionSource, ActivityData.source_id == EmissionSource.id)
-        .where(EmissionSource.inventory_id == inventory.id, EmissionSource.included.is_(True))
+        .where(EmissionSource.inventory_id == inventory.id, EmissionSource.included.is_(True), EmissionCalculation.status.in_(RESULT_CALCULATION_STATUSES))
         .options(
             selectinload(EmissionCalculation.activity_data).selectinload(ActivityData.source),
             selectinload(EmissionCalculation.factor_version),
         )
     ).all()
     gross_sources = [source for source in inventory.sources if is_gross_source(source)]
-    gross_rows = [row for row in rows if is_gross_source(row.activity_data.source) and row.status != "Error"]
+    gross_rows = [row for row in rows if is_gross_source(row.activity_data.source)]
 
     # La incertidumbre solo puede propagarse sobre emisiones con memoria de cálculo.
     # Las fuentes sincronizadas o agregadas sin cálculo explícito se reportan como

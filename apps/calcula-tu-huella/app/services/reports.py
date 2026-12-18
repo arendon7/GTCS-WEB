@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
+from fastapi import HTTPException
+
 from sqlalchemy.orm import Session
 
 from ..database import Inventory, ReportArtifact, add_audit
@@ -37,6 +39,8 @@ def approve_report(
     organization_id: int,
     actor_email: str,
 ) -> ReportArtifact:
+    if artifact.status == "Desactualizado":
+        raise HTTPException(409, "No se puede aprobar una versión desactualizada; genera una nueva versión.")
     artifact.status = "Aprobado"
     artifact.approved_by = actor_email
     artifact.approved_at = datetime.now(UTC)

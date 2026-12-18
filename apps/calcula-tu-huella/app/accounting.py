@@ -11,6 +11,8 @@ ACCOUNTING_TREATMENTS = (
     "Compensación",
 )
 SCOPE2_METHODS = ("No aplica", "Location-based", "Market-based")
+CURRENT_CALCULATION_STATUSES = ("Calculado", "Con alerta", "Error")
+RESULT_CALCULATION_STATUSES = ("Calculado", "Con alerta")
 
 
 def treatment_for(source: Any) -> str:

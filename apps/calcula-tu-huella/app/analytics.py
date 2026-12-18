@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
-from .accounting import is_gross_source
+from .accounting import RESULT_CALCULATION_STATUSES, is_gross_source
 from .database import (
     ActivityData,
     ActivityIndicator,
@@ -89,7 +89,7 @@ def monthly_emissions(session: Session, inventory_id: int) -> list[dict[str, obj
         select(ActivityData.period_start, EmissionCalculation.co2e_kg)
         .join(EmissionCalculation, EmissionCalculation.activity_data_id == ActivityData.id)
         .join(EmissionSource, ActivityData.source_id == EmissionSource.id)
-        .where(EmissionSource.inventory_id == inventory_id)
+        .where(EmissionSource.inventory_id == inventory_id, EmissionCalculation.status.in_(RESULT_CALCULATION_STATUSES))
     ).all()
     totals = {month: 0.0 for month in range(1, 13)}
     for period_start, co2e_kg in rows:

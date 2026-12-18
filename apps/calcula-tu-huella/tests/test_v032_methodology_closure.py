@@ -190,7 +190,12 @@ def test_source_reclassification_recalculates_reporting_bucket() -> None:
         assert response.status_code == 303
     with SessionLocal() as session:
         source = session.get(EmissionSource, source_id)
-        buckets = {calc.reporting_bucket for record in source.activity_records for calc in record.calculations}
+        buckets = {
+            calc.reporting_bucket
+            for record in source.activity_records
+            for calc in record.calculations
+            if calc.status in {"Calculado", "Con alerta", "Error"}
+        }
         assert buckets == {"Emisión evitada"}
 
 

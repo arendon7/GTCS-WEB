@@ -74,6 +74,7 @@ PERSISTENCE_MODEL_MODULES: tuple[str, ...] = (
     "app/db/models/climate.py",
     "app/db/models/governance.py",
     "app/db/models/pilot.py",
+    "app/db/models/assumptions.py",
 )
 
 PERSISTENCE_REPOSITORIES: tuple[str, ...] = (
@@ -90,6 +91,7 @@ PERSISTENCE_SERVICES: tuple[str, ...] = (
     "app/services/reports.py",
     "app/services/operations.py",
     "app/services/product_intelligence.py",
+    "app/services/assumption_invalidation.py",
 )
 
 
@@ -141,7 +143,7 @@ def persistence_architecture_summary(project_dir: Path) -> dict[str, Any]:
         "service_count": len(services),
         "split_ok": (
             database_lines < 2200
-            and model_class_count >= 109
+            and model_class_count >= 112
             and all(item["exists"] and item["class_count"] > 0 for item in model_modules)
             and all(item["exists"] for item in repositories + services)
         ),

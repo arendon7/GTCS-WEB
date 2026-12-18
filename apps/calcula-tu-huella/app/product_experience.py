@@ -136,6 +136,7 @@ ADVANCED_SECTIONS: tuple[dict[str, object], ...] = (
             _item("Núcleo metodológico", "/metodologia/nucleo", "methodology_core", "◈", any_capability=("view_methodology",)),
             _item("Biblioteca Colombia", "/metodologia/colombia", "colombia_library", "CO", any_capability=("view_methodology",)),
             _item("Gobierno metodológico", "/gobierno-metodologico", "methodology_governance", "◫", any_capability=("manage_methodology_governance",)),
+            _item("Supuestos y mejora", "/metodologia/supuestos", "methodology_assumptions", "◇", any_capability=("view_methodology",)),
             _item("Modelo sectorial", "/sectorizacion", "sectorization", "◎"),
         ),
     },

@@ -7,9 +7,10 @@ from datetime import UTC, datetime
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session, selectinload
 
-from .accounting import treatment_for
+from .accounting import CURRENT_CALCULATION_STATUSES, RESULT_CALCULATION_STATUSES, treatment_for
 from .database import (
     ActivityData,
+    CalculationLifecycleEvent,
     EmissionCalculation,
     EmissionSource,
     EmissionFactorVersion,
@@ -19,6 +20,10 @@ from .database import (
     SourceFactorAssignment,
     UnitConversion,
     UnitDefinition,
+)
+from .services.assumption_invalidation import (
+    link_invalidated_calculation_to_recalculation,
+    record_superseded_calculation,
 )
 
 ENGINE_VERSION = "0.45.0"
@@ -70,8 +75,9 @@ def _gwp_for_assignment(session: Session, assignment: SourceFactorAssignment, in
     return gwp.value if gwp else None
 
 
-def calculate_record(session: Session, record: ActivityData) -> list[EmissionCalculation]:
-    session.execute(delete(EmissionCalculation).where(EmissionCalculation.activity_data_id == record.id))
+def calculate_record(session: Session, record: ActivityData, *, delete_existing: bool = True) -> list[EmissionCalculation]:
+    if delete_existing:
+        session.execute(delete(EmissionCalculation).where(EmissionCalculation.activity_data_id == record.id))
     source = session.scalar(
         select(EmissionSource)
         .where(EmissionSource.id == record.source_id)
@@ -178,12 +184,68 @@ def recalculate_source(session: Session, source: EmissionSource) -> dict[str, ob
     warnings: list[str] = []
     calculation_count = 0
     for record in source.activity_records:
-        results = calculate_record(session, record)
+        previous = list(session.scalars(select(EmissionCalculation).where(
+            EmissionCalculation.activity_data_id == record.id,
+            EmissionCalculation.status.in_(CURRENT_CALCULATION_STATUSES),
+        )))
+        previous_by_factor = {row.factor_version_id: row for row in previous}
+        results = calculate_record(session, record, delete_existing=False)
+        session.flush()
+        new_by_factor = {row.factor_version_id: row for row in results}
+        persisted_by_factor: dict[int, EmissionCalculation] = dict(new_by_factor)
         calculation_count += len(results)
         warnings.extend(result.warning for result in results if result.warning)
+        for factor_id, old in previous_by_factor.items():
+            fresh = new_by_factor.get(factor_id)
+            if fresh is None:
+                record_superseded_calculation(
+                    session, organization_id=source.inventory.organization_id,
+                    inventory_id=source.inventory_id, activity_data_id=record.id,
+                    old=old, new=None, actor_email="sistema",
+                )
+                continue
+            if _calculation_signature(old) == _calculation_signature(fresh):
+                session.delete(fresh)
+                persisted_by_factor[factor_id] = old
+                continue
+            record_superseded_calculation(
+                session, organization_id=source.inventory.organization_id,
+                inventory_id=source.inventory_id, activity_data_id=record.id,
+                old=old, new=fresh, actor_email="sistema",
+            )
+        session.flush()
+        # Invalidation is a status change, never a deletion. Link each retained
+        # historical snapshot to the current recalculation for the same factor.
+        if persisted_by_factor:
+            obsolete_rows = list(session.scalars(select(EmissionCalculation).where(
+                EmissionCalculation.activity_data_id == record.id,
+                EmissionCalculation.status == "Obsoleto",
+            )))
+            for old in obsolete_rows:
+                fresh = persisted_by_factor.get(old.factor_version_id)
+                if fresh is not None:
+                    already_linked = session.scalar(select(CalculationLifecycleEvent.id).where(
+                        CalculationLifecycleEvent.calculation_id == old.id,
+                        CalculationLifecycleEvent.superseding_calculation_id == fresh.id,
+                        CalculationLifecycleEvent.event_type == "RECALCULO_POST_INVALIDACION",
+                    ).limit(1))
+                    if not already_linked:
+                        invalidation = session.scalar(select(CalculationLifecycleEvent).where(
+                            CalculationLifecycleEvent.calculation_id == old.id,
+                            CalculationLifecycleEvent.event_type == "INVALIDADO_POR_SUPUESTO",
+                        ).order_by(CalculationLifecycleEvent.id.desc()).limit(1))
+                        link_invalidated_calculation_to_recalculation(
+                            session, organization_id=source.inventory.organization_id,
+                            inventory_id=source.inventory_id, activity_data_id=record.id,
+                            old=old, new=fresh, actor_email="sistema",
+                            assumption_id=invalidation.assumption_id if invalidation else None,
+                        )
     # Sum in Python to preserve portability across SQLite and PostgreSQL.
     rows = session.scalars(
-        select(EmissionCalculation.co2e_kg).join(ActivityData).where(ActivityData.source_id == source.id)
+        select(EmissionCalculation.co2e_kg).join(ActivityData).where(
+            ActivityData.source_id == source.id,
+            EmissionCalculation.status.in_(RESULT_CALCULATION_STATUSES),
+        )
     ).all()
     source.emissions = round(sum(rows) / 1000, 6)
     session.flush()
@@ -219,7 +281,8 @@ def source_calculation_summary(session: Session, source_id: int) -> dict[str, ob
     ).all()
     by_gas: dict[str, dict[str, float]] = defaultdict(lambda: {"gas_kg": 0.0, "co2e_kg": 0.0})
     warnings: list[str] = []
-    for calculation in calculations:
+    current = [item for item in calculations if item.status in RESULT_CALCULATION_STATUSES]
+    for calculation in current:
         by_gas[calculation.gas_code]["gas_kg"] += calculation.gas_result_kg
         by_gas[calculation.gas_code]["co2e_kg"] += calculation.co2e_kg
         if calculation.warning and calculation.warning not in warnings:
@@ -228,7 +291,16 @@ def source_calculation_summary(session: Session, source_id: int) -> dict[str, ob
         "calculations": calculations,
         "by_gas": dict(by_gas),
         "warnings": warnings,
-        "total_co2e_kg": sum(item.co2e_kg for item in calculations),
+        "total_co2e_kg": sum(item.co2e_kg for item in current),
         "errors": sum(1 for item in calculations if item.status == "Error"),
-        "alerts": sum(1 for item in calculations if item.status == "Con alerta"),
+        "alerts": sum(1 for item in current if item.status == "Con alerta"),
     }
+
+
+def _calculation_signature(row: EmissionCalculation) -> tuple[object, ...]:
+    return (
+        row.engine_version, row.original_value, row.original_unit, row.normalized_value,
+        row.normalized_unit, row.factor_value, row.gas_code, row.gas_result_kg,
+        row.gwp_value, row.co2e_kg, row.reporting_bucket, row.uncertainty_percentage,
+        row.lower_co2e_kg, row.upper_co2e_kg, row.status, row.warning, row.formula_snapshot,
+    )

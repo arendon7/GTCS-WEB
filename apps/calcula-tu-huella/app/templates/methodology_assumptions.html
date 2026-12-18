@@ -1,0 +1,74 @@
+{% extends "base.html" %}
+{% block page_styles %}<link rel="stylesheet" href="{{ url_for('static', path='css/methodology-assumptions.css') }}?v=1">{% endblock %}
+{% block title %}Supuestos y mejora · Calcula tu Huella{% endblock %}
+{% block page_label %}Metodología / Supuestos y mejora{% endblock %}
+{% block content %}
+<section class="page-heading">
+  <div><h1>Supuestos y mejora</h1><p>Documenta una ruta defendible con la información disponible, pide revisión independiente y convierte sus límites en acciones para mejorar el próximo inventario.</p></div>
+  <a class="button secondary" href="/inventarios/{{ inventory.id }}">Volver al inventario</a>
+</section>
+<section class="calculation-notice methodology-boundary"><strong>Una aprobación no reescribe los datos.</strong> Si el supuesto afecta límites, emisiones, factor o incertidumbre, los componentes de cálculo dentro de su alcance pasan a “Obsoleto” y dejan de sumar hasta recalcularse. Las versiones anteriores y su fórmula se conservan en el historial. Los informes guardados pasan a “Desactualizado”; el archivo previo se conserva y se debe generar una nueva versión antes de compartir resultados vigentes. Una propuesta heredada no cambia automáticamente el inventario ni activa cálculos: requiere ratificación independiente antes de aplicarse.</section>
+{% if overdue %}<section class="calculation-notice"><strong>Alerta del plan de mejora:</strong> hay {{ overdue|length }} acción(es) vencida(s). Registra la justificación y la nueva gestión. Este atraso no bloquea la creación ni el cierre del siguiente inventario.</section>{% endif %}
+
+{% if user.can_manage_methodology_governance %}
+<details class="panel form-drawer" open>
+  <summary><strong>Registrar una propuesta de supuesto</strong></summary>
+  <form action="/inventarios/{{ inventory.id }}/supuestos/nuevo" method="post" class="stacked-form">
+    <div class="form-grid">
+      <label>Título breve<input name="title" maxlength="180" required placeholder="Factor nacional adoptado para la corriente disponible"></label>
+      <label>Alcance<select name="scope_type" required><option>Inventario</option><option>Fuente</option><option>Actividad</option><option>Sede</option><option>Periodo</option></select></label>
+      <label>Fuente<select name="source_id"><option value="0">No aplica / elegir por alcance</option>{% for source in sources %}<option value="{{ source.id }}">{{ source.name }}</option>{% endfor %}</select></label>
+      <label>Actividad específica<select name="activity_data_id"><option value="0">No aplica</option>{% for source in sources %}{% for activity in source.activity_records %}<option value="{{ activity.id }}">{{ source.name }} · {{ activity.period_start.strftime('%Y-%m') }} · {{ activity.value }} {{ activity.unit }}</option>{% endfor %}{% endfor %}</select></label>
+      <label>Sede incluida<select name="facility_id"><option value="0">No aplica</option>{% for facility in facilities %}<option value="{{ facility.id }}">{{ facility.name }}</option>{% endfor %}</select></label>
+      <label>Desde<input type="date" name="period_start"></label><label>Hasta<input type="date" name="period_end"></label>
+      <label>Revisión de versión anterior<select name="supersedes_id"><option value="0">No es una nueva versión</option>{% for row in rows %}<option value="{{ row.id }}">#{{ row.id }} · {{ row.title }} · {{ row.status }}</option>{% endfor %}</select></label>
+    </div>
+    <label>Fundamento y criterio acordado<textarea name="basis" rows="3" required placeholder="Qué se sabe, qué se asume y por qué es razonable con la información disponible."></textarea></label>
+    <div class="form-grid">
+      <label>Referencia del método/factor<input name="method_reference" placeholder="Fuente, versión, año, unidades o cálculo"></label>
+      <label>Referencia de evidencia<input name="evidence_reference" placeholder="Documento, acta, correo o registro interno"></label>
+      <label>Modo de concertación<select name="agreement_mode"><option>No documentada</option><option>Reunión documentada</option><option>Confirmación digital</option><option>No aplica</option></select></label>
+      <label>Fecha del acuerdo<input type="date" name="agreement_date"></label>
+    </div>
+    <label>Detalle/referencia del acuerdo<textarea name="agreement_reference" rows="2" placeholder="Acta de reunión, referencia del correo o confirmación digital. No inferir aceptación por silencio."></textarea></label>
+    <div class="form-grid">
+      <label>Incertidumbre<select name="uncertainty_mode"><option>Cuantitativa</option><option>Cualitativa</option><option>No cuantificable</option></select></label>
+      <label>Evaluación o razón<textarea name="uncertainty_rationale" rows="2" placeholder="Obligatoria para la evaluación cualitativa o la excepción no cuantificable."></textarea></label>
+    </div>
+    <label>Limitación visible en el informe<textarea name="limitation" rows="2" placeholder="Límite conocido, efecto y condición para volver a evaluar."></textarea></label>
+    <fieldset><legend>Señales para recomendar impacto</legend><div class="form-grid">
+      <label><input type="checkbox" name="affects_boundary" value="true"> Afecta límites/cobertura</label>
+      <label><input type="checkbox" name="affects_emissions" value="true"> Puede cambiar emisiones</label>
+      <label><input type="checkbox" name="affects_factor" value="true"> Cambia representatividad del factor</label>
+      <label><input type="checkbox" name="affects_uncertainty" value="true"> Resuelve o mantiene incertidumbre</label>
+    </div></fieldset>
+    <div class="form-grid"><label>Impacto profesional<select name="impact_level"><option value="">Usar recomendación automática</option><option>Bajo</option><option>Medio</option><option>Alto</option></select></label><label>Justificación si se ajusta<textarea name="impact_override_reason" rows="2"></textarea></label></div>
+    <button class="button primary">Enviar a Revisor</button>
+  </form>
+</details>
+{% endif %}
+
+<section class="panel">
+  <div class="panel-heading"><div><h2>Decisiones del inventario</h2><p>{{ rows|length }} registro(s) · {{ inventory.name }}</p></div><span class="status-badge">{{ inventory.base_year }}</span></div>
+  {% for row in rows %}
+  <article class="assumption-row">
+    <div class="panel-heading"><div><small>#{{ row.id }} · versión {{ row.revision }} · {{ row.scope_type }}</small><h3>{{ row.title }}</h3></div><span class="status-badge {% if row.status == 'Aprobado con supuestos' %}success{% elif row.status == 'Devuelto' %}warning{% endif %}">{{ row.status }}</span></div>
+    <p><strong>Fundamento:</strong> {{ row.basis }}</p>
+    <p><strong>Aplicación registrada:</strong> {% if row.source %}{{ row.source.name }}{% endif %}{% if row.activity_data %} · {{ row.activity_data.period_start.strftime('%Y-%m') }} · {{ row.activity_data.value }} {{ row.activity_data.unit }}{% endif %}{% if row.facility %} · {{ row.facility.name }}{% endif %}{% if not row.source and not row.activity_data and not row.facility %}{{ row.scope_type }}{% endif %}{% if row.period_start and row.period_end %} · {{ row.period_start.strftime('%Y-%m-%d') }} a {{ row.period_end.strftime('%Y-%m-%d') }}{% endif %}</p>
+    <p><strong>Impacto:</strong> {{ row.impact_level }}{% if row.impact_level != row.recommended_impact %} (recomendado {{ row.recommended_impact }}; ajuste profesional: {{ row.impact_override_reason }}){% else %} (recomendación automática: {{ row.impact_reason }}){% endif %}.</p>
+    <p><strong>Incertidumbre:</strong> {{ row.uncertainty_mode }} · {{ row.uncertainty_rationale or 'Sin nota adicional' }}</p>
+    <p><strong>Acuerdo:</strong> {{ row.agreement_mode }} · {{ row.agreement_reference or 'sin referencia documentada' }}</p>
+    {% if row.limitation %}<p><strong>Limitación:</strong> {{ row.limitation }}</p>{% endif %}
+    {% if row.reviewed_at %}<p><strong>Dictamen Revisor:</strong> {{ row.status }} · {{ row.reviewed_by }} · {{ row.reviewed_at.strftime('%Y-%m-%d') }}. {{ row.review_notes }}</p>{% endif %}
+    {% if user.role == 'Revisor' and row.status == 'Pendiente de revisión' and row.created_by|lower != user.email|lower %}
+    <form action="/supuestos/{{ row.id }}/revisar" method="post" class="stacked-form"><label>Nota del Revisor<textarea name="review_notes" rows="2" required></textarea></label><div class="form-grid"><button class="button primary" name="decision" value="Aprobar">Aprobar supuesto con sus límites</button><button class="button secondary" name="decision" value="Devolver">Devolver para ajuste</button></div></form>
+    {% elif row.status == 'Pendiente de revisión' %}<small>Requiere decisión independiente de un Revisor distinto de quien preparó esta versión.</small>
+    {% elif row.status == 'Pendiente de ratificación' %}<small>Propuesta anual inactiva. Antes de revisarla, crea una nueva versión y selecciona fuentes, sedes y periodos del inventario actual.</small>{% endif %}
+    {% if row.status == 'Aprobado con supuestos' and user.can_manage_methodology_governance and inventories %}<details class="form-drawer"><summary>Proponer para el siguiente inventario</summary><form action="/supuestos/{{ row.id }}/heredar" method="post" class="stacked-form"><label>Inventario posterior<select name="target_inventory_id" required>{% for target in inventories if target.base_year > row.inventory.base_year %}<option value="{{ target.id }}">{{ target.name }} · {{ target.base_year }}</option>{% endfor %}</select></label><button class="button secondary">Copiar como propuesta pendiente</button><small>Se conservará el origen, pero el alcance queda sin activar hasta ratificarlo con el nuevo inventario.</small></form></details>{% endif %}
+    {% if row.status == 'Aprobado con supuestos' and user.can_manage_methodology_governance %}<details class="form-drawer"><summary>Añadir acción al plan de mejora</summary><form action="/supuestos/{{ row.id }}/mejoras/nueva" method="post" class="stacked-form"><label>Acción concreta<textarea name="action" rows="2" required></textarea></label><div class="form-grid"><label>Responsable<input name="owner" required></label><label>Fecha objetivo<input type="date" name="due_date" required></label></div><label>Evidencia esperada<textarea name="evidence_target" rows="2"></textarea></label><label>Justificación si ya venció<textarea name="overdue_justification" rows="2"></textarea></label><button class="button secondary">Vincular mejora</button></form></details>{% endif %}
+    {% if row.improvements %}<div class="table-wrap"><table><thead><tr><th>Acción de mejora</th><th>Responsable</th><th>Fecha</th><th>Estado</th></tr></thead><tbody>{% for item in row.improvements %}<tr><td>{{ item.action }}<small>Evidencia esperada: {{ item.evidence_target or 'Por definir' }}{% if item.overdue_justification %} · Justificación: {{ item.overdue_justification }}{% endif %}</small></td><td>{{ item.owner }}</td><td>{{ item.due_date.strftime('%d/%m/%Y') }}</td><td>{% if item.status != 'Completada' and item.due_date < today %}<strong>Vencida · requiere justificación</strong>{% else %}{{ item.status }}{% endif %}{% if user.can_manage_methodology_governance %}<details><summary>Actualizar</summary><form action="/mejoras/{{ item.id }}/actualizar" method="post" class="mini-form"><select name="status"><option>Pendiente</option><option>En curso</option><option>Completada</option><option>Justificada</option></select><textarea name="overdue_justification" rows="2" placeholder="Obligatoria si venció y sigue abierta."></textarea><button class="button secondary small">Guardar estado</button></form></details>{% endif %}</td></tr>{% endfor %}</tbody></table></div>{% endif %}
+    {% if row.events %}<details><summary>Bitácora de cambios</summary><ol>{% for event in row.events %}<li>{{ event.created_at.strftime('%Y-%m-%d %H:%M') }} · {{ event.actor_email }} · {{ event.action }} · {{ event.from_status or 'Nueva' }} → {{ event.to_status }}{% if event.note %}: {{ event.note }}{% endif %}</li>{% endfor %}</ol></details>{% endif %}
+  </article>
+  {% else %}<div class="empty-state"><strong>Aún no hay supuestos</strong><span>Una decisión flexible debe indicar su alcance, fundamento, nivel de impacto, acuerdo y limitación.</span></div>{% endfor %}
+</section>
+{% endblock %}

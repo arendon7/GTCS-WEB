@@ -7,6 +7,7 @@
 - `MET-001`: biblioteca oficial y documentada de factores.
 - `MET-002`: casos patrón independientes del motor.
 - `PIL-001`: piloto real Greenatics.
+- `INT-001`: MCP bidireccional por empresa: lectura de información y búsqueda de facturas en sistemas autorizados, más carga de documentos y avance de tareas/solicitudes permitidas. Requiere permisos por herramienta, aislamiento de organización, auditoría y medición de uso; el alcance y sus gates están en [`123_V1_MCP_LECTURA_Y_ESCRITURA.md`](123_V1_MCP_LECTURA_Y_ESCRITURA.md).
 
 ## Altos
 

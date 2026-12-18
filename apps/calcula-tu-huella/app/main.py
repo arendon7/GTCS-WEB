@@ -120,6 +120,7 @@ from .onboarding_experience import onboarding_summary
 from .consolidation import consolidation_summary, build_consolidation_workbook, summary_json
 from .architecture import domain_architecture_summary
 from .methodology_web import register_methodology_core_routes
+from .methodology_assumptions_web import register_methodology_assumption_routes
 from .methodology_closure_web import register_methodology_closure_routes
 from .colombia_library_web import register_colombia_library_routes
 from .pilot_web import register_pilot_routes
@@ -145,6 +146,7 @@ from .security import (CSRFMiddleware, RequestContextMiddleware, SecurityHeaders
 from .operations import diagnostic_snapshot
 from .observability import OperationalMetricsMiddleware
 from .calculations import convert_value, recalculate_inventory, recalculate_source, source_calculation_summary
+from .accounting import CURRENT_CALCULATION_STATUSES
 from .analytics import full_analysis, indicator_metrics, reduction_summary
 from .reporting import create_report_artifact
 from .scenarios import get_scenario, portfolio_macc, scenario_summary
@@ -1617,7 +1619,10 @@ def verification_portal(request: Request, session: Session = Depends(get_db), us
     reports = list(session.scalars(select(ReportArtifact).where(ReportArtifact.inventory_id == inventory.id).order_by(ReportArtifact.generated_at.desc())))
     decisions = list(session.scalars(select(InventoryDecision).where(InventoryDecision.inventory_id == inventory.id).order_by(InventoryDecision.decided_at.desc())))
     calculations_count = session.scalar(
-        select(func.count()).select_from(EmissionCalculation).join(ActivityData).join(EmissionSource).where(EmissionSource.inventory_id == inventory.id)
+        select(func.count()).select_from(EmissionCalculation).join(ActivityData).join(EmissionSource).where(
+            EmissionSource.inventory_id == inventory.id,
+            EmissionCalculation.status.in_(CURRENT_CALCULATION_STATUSES),
+        )
     ) or 0
     evidence_with_files = sum(1 for item in inventory.documents if item.stored_name and storage.exists(item.stored_name))
     finding_counts = {
@@ -4267,6 +4272,9 @@ register_report_routes(
 
 register_methodology_core_routes(
     app, templates, common_context, require_user, ensure_capability, set_flash
+)
+register_methodology_assumption_routes(
+    app, templates, common_context, require_user, ensure_capability, set_flash, get_inventory
 )
 register_methodology_closure_routes(
     app, templates, common_context, require_user, ensure_capability, set_flash, get_inventory, ensure_inventory_editable

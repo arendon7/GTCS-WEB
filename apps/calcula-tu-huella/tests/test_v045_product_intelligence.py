@@ -229,9 +229,9 @@ def test_v045_api_and_architecture_expose_product_intelligence_domain():
     domains = {item["code"]: item for item in summary["domains"]}
     assert domains["product_intelligence"]["route_count"] == 8
     assert summary["domain_count"] == 9
-    assert summary["persistence"]["model_class_count"] == 109
+    assert summary["persistence"]["model_class_count"] == 113
     assert summary["persistence"]["repository_count"] == 5
-    assert summary["persistence"]["service_count"] == 5
+    assert summary["persistence"]["service_count"] == 6
     assert summary["duplicate_paths"] == []
 
 

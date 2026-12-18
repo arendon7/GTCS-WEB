@@ -60,6 +60,8 @@ def register_report_routes(
         artifact = get_report_artifact(session, int(user["organization_id"]), artifact_id)
         if not artifact:
             raise HTTPException(404, "Informe no encontrado")
+        if artifact.status == "Desactualizado":
+            raise HTTPException(409, "Este informe quedó desactualizado por un cambio metodológico. Genera y revisa una nueva versión antes de descargarlo.")
         if not storage.exists(artifact.stored_name):
             raise HTTPException(404, "El archivo del informe no está disponible")
         local_path = storage.local_path(artifact.stored_name)
@@ -81,6 +83,8 @@ def register_report_routes(
         artifact = get_report_artifact(session, int(user["organization_id"]), artifact_id)
         if not artifact:
             raise HTTPException(404, "Informe no encontrado")
+        if artifact.status == "Desactualizado":
+            raise HTTPException(409, "No se puede aprobar una versión desactualizada; genera y revisa una nueva versión.")
         approve_report_record(
             session,
             artifact,

@@ -9,6 +9,8 @@ from typing import Any
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session, selectinload
 
+from .accounting import CURRENT_CALCULATION_STATUSES, RESULT_CALCULATION_STATUSES
+
 from .database import (
     ActivityData,
     DataImportBatch,
@@ -112,8 +114,9 @@ def _source_rows(
         evidence_count = sum(bool(record.evidence_id or "Evidencia:" in (record.notes or "")) for record in records)
         evidence_count += sum(bool(row.evidence_reference.strip()) for row in import_rows)
         estimated_count = sum(bool(record.is_estimated) for record in records)
-        calculation_count = sum(len(record.calculations) for record in records)
-        emissions_kg = sum(calc.co2e_kg for record in records for calc in record.calculations)
+        current_calculations = [calc for record in records for calc in record.calculations if calc.status in CURRENT_CALCULATION_STATUSES]
+        calculation_count = len(current_calculations)
+        emissions_kg = sum(calc.co2e_kg for calc in current_calculations if calc.status in RESULT_CALCULATION_STATUSES)
         open_findings = 0
         blocking_findings = 0
         if record_ids:

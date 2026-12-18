@@ -140,6 +140,8 @@ from .pilot import (
     PeriodCloseItem,
 )
 
+from .assumptions import MethodologicalAssumption, AssumptionEvent, AssumptionImprovement, CalculationLifecycleEvent
+
 __all__ = [
     "Organization",
     "AppUser",
@@ -250,4 +252,8 @@ __all__ = [
     "DataQualityFinding",
     "PeriodClose",
     "PeriodCloseItem",
+    "MethodologicalAssumption",
+    "AssumptionEvent",
+    "AssumptionImprovement",
+    "CalculationLifecycleEvent",
 ]
