@@ -1889,3 +1889,36 @@ def test_v020_disclosure_approval_requires_approval_capability():
         statement = session.scalar(select(ClimateDisclosureStatement).where(ClimateDisclosureStatement.organization_id == 1))
         assert statement.status == "Aprobada"
         assert statement.approved_by == "revisor@calculatuhuella.local"
+
+
+def test_admin_conversion_to_closed_with_pending_is_audited_as_sensitive_close():
+    with SessionLocal() as session:
+        request_item = session.scalar(select(DataRequest).where(DataRequest.inventory_id == 1))
+        request_item.status = "Completado"
+        request_item.completed_at = datetime.now(UTC)
+        request_id = request_item.id
+        session.commit()
+
+    with TestClient(app) as client:
+        login(client, "admin@calculatuhuella.local")
+        response = client.post(
+            f"/informacion/solicitudes/{request_id}/estado",
+            data={
+                "status": "Cerrada con pendientes",
+                "reason": "Se cierra el ciclo de este inventario y se deja la brecha para el siguiente periodo.",
+            },
+            follow_redirects=False,
+        )
+        assert response.status_code == 303
+
+    with SessionLocal() as session:
+        request_item = session.get(DataRequest, request_id)
+        assert request_item.status == "Cerrada con pendientes"
+        assert request_item.completed_at is not None
+        event = session.scalar(select(AuditEvent).where(
+            AuditEvent.entity_type == "Solicitud",
+            AuditEvent.action == "CERRAR_CON_PENDIENTES",
+            AuditEvent.reason == "Se cierra el ciclo de este inventario y se deja la brecha para el siguiente periodo.",
+        ))
+        assert event is not None
+        assert "Estado anterior: Completado" in event.detail
