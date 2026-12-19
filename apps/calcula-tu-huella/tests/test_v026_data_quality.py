@@ -150,7 +150,12 @@ def test_v026_apply_moves_open_request_to_review_and_preserves_closed_request(mo
             source_name="Electricidad", requested_to="Cliente", due_date=date(2025, 12, 31),
             status="Cerrada con pendientes", completed_at=datetime.now(UTC),
         )
-        session.add_all([open_request, closed_request])
+        completed_request = DataRequest(
+            inventory_id=batch.inventory_id, source_id=source_id, title="Solicitud completada",
+            source_name="Electricidad", requested_to="Cliente", due_date=date(2025, 12, 31),
+            status="Completado", completed_at=datetime.now(UTC),
+        )
+        session.add_all([open_request, closed_request, completed_request])
         session.commit()
 
         monkeypatch.setattr("app.data_quality.recalculate_source", lambda _session, source: setattr(source, "progress", 100))
@@ -159,10 +164,13 @@ def test_v026_apply_moves_open_request_to_review_and_preserves_closed_request(mo
 
         session.refresh(open_request)
         session.refresh(closed_request)
+        session.refresh(completed_request)
         assert open_request.status == "En revisión"
         assert open_request.completed_at is None
         assert closed_request.status == "Cerrada con pendientes"
         assert closed_request.completed_at is not None
+        assert completed_request.status == "Completado"
+        assert completed_request.completed_at is not None
         event = session.scalar(select(AuditEvent).where(
             AuditEvent.entity_type == "Solicitud",
             AuditEvent.action == "ACTUALIZAR",
