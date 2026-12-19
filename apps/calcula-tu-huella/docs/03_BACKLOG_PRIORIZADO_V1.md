@@ -7,6 +7,7 @@
 - `MET-001`: biblioteca oficial y documentada de factores.
 - `MET-002`: casos patrón independientes del motor.
 - `PIL-001`: piloto real Greenatics.
+- `INT-001`: MCP empresarial de lectura y escritura; buscar documentos de Microsoft 365, cargar evidencias y avanzar registros/tareas con permisos acotados. Fases, límites de aprobación y telemetría en [`123_V1_MCP_LECTURA_Y_ESCRITURA.md`](../apps/calcula-tu-huella/docs/123_V1_MCP_LECTURA_Y_ESCRITURA.md).
 
 ## Altos
 
