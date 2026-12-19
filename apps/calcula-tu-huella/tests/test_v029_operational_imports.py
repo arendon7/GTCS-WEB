@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import UTC, date, datetime
 from io import BytesIO
 
 import pytest
@@ -9,8 +10,10 @@ from sqlalchemy import func, select
 
 from app.database import (
     ActivityData,
+    AuditEvent,
     Base,
     DataImportBatch,
+    DataRequest,
     ENGINE,
     EmissionSource,
     Inventory,
@@ -181,6 +184,58 @@ def test_v029_apply_creates_activity_data_and_updates_batch():
         assert record.unit == "kWh"
         assert applied.status == "Aplicado"
         assert applied.applied_rows == 1
+
+
+def test_v029_apply_never_auto_closes_or_reopens_data_requests(monkeypatch):
+    with SessionLocal() as session:
+        inventory, source = _inventory_and_source(session)
+        batch = create_operational_batch(
+            session,
+            organization_id=1,
+            inventory=inventory,
+            filename="consumos.csv",
+            content=_csv(source.id),
+            user_email="consultor@test",
+            mapping=_mapping(),
+            defaults={"duplicate_policy": "reject"},
+        )
+        open_request = DataRequest(
+            inventory_id=inventory.id, source_id=source.id, title="Solicitud abierta de operación",
+            source_name=source.name, requested_to="Cliente", due_date=date(2025, 12, 31), status="Pendiente",
+        )
+        closed_request = DataRequest(
+            inventory_id=inventory.id, source_id=source.id, title="Solicitud cerrada con brecha",
+            source_name=source.name, requested_to="Cliente", due_date=date(2025, 12, 31),
+            status="Cerrada con pendientes", completed_at=datetime.now(UTC),
+        )
+        completed_request = DataRequest(
+            inventory_id=inventory.id, source_id=source.id, title="Solicitud completada",
+            source_name=source.name, requested_to="Cliente", due_date=date(2025, 12, 31),
+            status="Completado", completed_at=datetime.now(UTC),
+        )
+        session.add_all([open_request, closed_request, completed_request])
+        session.commit()
+
+        monkeypatch.setattr("app.operational_imports.recalculate_source", lambda _session, row: setattr(row, "progress", 100))
+        apply_operational_batch(session, 1, batch.id, "consultor@test")
+        session.commit()
+
+        session.refresh(open_request)
+        session.refresh(closed_request)
+        session.refresh(completed_request)
+        assert open_request.status == "En revisión"
+        assert open_request.completed_at is None
+        assert closed_request.status == "Cerrada con pendientes"
+        assert closed_request.completed_at is not None
+        assert completed_request.status == "Completado"
+        assert completed_request.completed_at is not None
+        event = session.scalar(select(AuditEvent).where(
+            AuditEvent.entity_type == "Solicitud",
+            AuditEvent.action == "ACTUALIZAR",
+            AuditEvent.entity_label == "Solicitud abierta de operación",
+        ))
+        assert event is not None
+        assert "Pendiente → En revisión" in event.detail
 
 
 def test_v029_duplicate_policies_reject_skip_and_update():

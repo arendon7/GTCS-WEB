@@ -2275,6 +2275,8 @@ def compliance_update(assessment_id: int, request: Request, status: str = Form(.
         raise HTTPException(404, "Evaluación no encontrada")
     if status not in {"Cumple", "Parcial", "Pendiente", "No cumple", "No aplica"}:
         raise HTTPException(400, "Estado inválido")
+    if status == "No aplica" and not notes.strip():
+        raise HTTPException(400, "Explica por qué este requisito no aplica antes de guardar")
     if evidence_id:
         evidence = session.scalar(select(EvidenceDocument).where(EvidenceDocument.id == evidence_id, EvidenceDocument.inventory_id == assessment.inventory_id))
         if not evidence:

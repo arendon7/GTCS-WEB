@@ -1,3 +1,4 @@
+from datetime import UTC, date, datetime
 from io import BytesIO
 
 import pytest
@@ -13,9 +14,11 @@ from app.data_quality import (
 )
 from app.database import (
     ActivityData,
+    AuditEvent,
     Base,
     DataImportBatch,
     DataQualityFinding,
+    DataRequest,
     ENGINE,
     SessionLocal,
     init_db,
@@ -130,6 +133,51 @@ def test_v026_apply_batch_creates_activity_data_and_audit_state():
         assert session.scalar(select(func.count(ActivityData.id))) >= 1
         summary = data_quality_summary(session, 1, batch.id)
         assert summary["metrics"]["applied"] == 1
+
+
+def test_v026_apply_moves_open_request_to_review_and_preserves_closed_request(monkeypatch):
+    with SessionLocal() as session:
+        start_pilot_execution(session, 1, "consultor@test", "Consultor prueba")
+        content = _workbook_with_values(session, [("YAR-ELEC", 1000, "kWh", "Factura enero")])
+        batch = create_import_batch(session, 1, "enero.xlsx", content, "consultor@test")
+        source_id = batch.rows[0].source_id
+        open_request = DataRequest(
+            inventory_id=batch.inventory_id, source_id=source_id, title="Solicitud abierta de electricidad",
+            source_name="Electricidad", requested_to="Cliente", due_date=date(2025, 12, 31), status="Pendiente",
+        )
+        closed_request = DataRequest(
+            inventory_id=batch.inventory_id, source_id=source_id, title="Solicitud cerrada con brecha",
+            source_name="Electricidad", requested_to="Cliente", due_date=date(2025, 12, 31),
+            status="Cerrada con pendientes", completed_at=datetime.now(UTC),
+        )
+        completed_request = DataRequest(
+            inventory_id=batch.inventory_id, source_id=source_id, title="Solicitud completada",
+            source_name="Electricidad", requested_to="Cliente", due_date=date(2025, 12, 31),
+            status="Completado", completed_at=datetime.now(UTC),
+        )
+        session.add_all([open_request, closed_request, completed_request])
+        session.commit()
+
+        monkeypatch.setattr("app.data_quality.recalculate_source", lambda _session, source: setattr(source, "progress", 100))
+        apply_import_batch(session, 1, batch.id, "consultor@test")
+        session.commit()
+
+        session.refresh(open_request)
+        session.refresh(closed_request)
+        session.refresh(completed_request)
+        assert open_request.status == "En revisión"
+        assert open_request.completed_at is None
+        assert closed_request.status == "Cerrada con pendientes"
+        assert closed_request.completed_at is not None
+        assert completed_request.status == "Completado"
+        assert completed_request.completed_at is not None
+        event = session.scalar(select(AuditEvent).where(
+            AuditEvent.entity_type == "Solicitud",
+            AuditEvent.action == "ACTUALIZAR",
+            AuditEvent.entity_label == "Solicitud abierta de electricidad",
+        ))
+        assert event is not None
+        assert "Pendiente → En revisión" in event.detail
 
 
 def test_v026_page_and_download_are_available():

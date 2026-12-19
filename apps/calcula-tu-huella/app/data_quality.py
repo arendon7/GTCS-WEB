@@ -490,9 +490,21 @@ def apply_import_batch(session: Session, organization_id: int, batch_id: int, us
         if source:
             recalculate_source(session, source)
             for request in source.requests:
-                request.status = "Completado" if source.progress >= 100 else "En curso"
-                if request.status == "Completado":
-                    request.completed_at = datetime.now(UTC)
+                if request.status in {"Completado", "Cerrada con pendientes"}:
+                    continue
+                previous_status = request.status
+                request.status = "En revisión" if source.progress >= 100 else "En curso"
+                request.completed_at = None
+                if request.status != previous_status:
+                    add_audit(
+                        session,
+                        organization_id,
+                        user_email,
+                        "ACTUALIZAR",
+                        "Solicitud",
+                        request.title,
+                        detail=f"Estado por aplicación del lote {batch.code}: {previous_status} → {request.status}",
+                    )
 
     refresh_progress(session, batch.execution.inventory)
     batch.applied_rows = applied
