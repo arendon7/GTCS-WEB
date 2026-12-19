@@ -37,7 +37,7 @@
     <section class="card">
       <div class="card-head"><div><small>TRAZABILIDAD OPERATIVA</small><h3>Últimos registros</h3></div><span class="counter">{{ records|length }}</span></div>
       {% if records %}
-      <div class="responsive-table"><table>
+      <div class="responsive-table"><table class="activity-records-table">
         <thead><tr><th>Fuente y sede</th><th>Periodo</th><th>Dato</th><th>Origen</th><th>Calidad</th><th>Incertidumbre</th><th>Estado</th><th>Soporte</th></tr></thead>
         <tbody>{% for item in records %}
           <tr>
