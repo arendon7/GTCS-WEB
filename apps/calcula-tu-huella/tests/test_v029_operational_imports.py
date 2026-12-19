@@ -208,7 +208,12 @@ def test_v029_apply_never_auto_closes_or_reopens_data_requests(monkeypatch):
             source_name=source.name, requested_to="Cliente", due_date=date(2025, 12, 31),
             status="Cerrada con pendientes", completed_at=datetime.now(UTC),
         )
-        session.add_all([open_request, closed_request])
+        completed_request = DataRequest(
+            inventory_id=inventory.id, source_id=source.id, title="Solicitud completada",
+            source_name=source.name, requested_to="Cliente", due_date=date(2025, 12, 31),
+            status="Completado", completed_at=datetime.now(UTC),
+        )
+        session.add_all([open_request, closed_request, completed_request])
         session.commit()
 
         monkeypatch.setattr("app.operational_imports.recalculate_source", lambda _session, row: setattr(row, "progress", 100))
@@ -217,10 +222,13 @@ def test_v029_apply_never_auto_closes_or_reopens_data_requests(monkeypatch):
 
         session.refresh(open_request)
         session.refresh(closed_request)
+        session.refresh(completed_request)
         assert open_request.status == "En revisión"
         assert open_request.completed_at is None
         assert closed_request.status == "Cerrada con pendientes"
         assert closed_request.completed_at is not None
+        assert completed_request.status == "Completado"
+        assert completed_request.completed_at is not None
         event = session.scalar(select(AuditEvent).where(
             AuditEvent.entity_type == "Solicitud",
             AuditEvent.action == "ACTUALIZAR",
