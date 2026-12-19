@@ -299,3 +299,5 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,te
 
 /* Keep activity states readable inside the horizontally scrollable record table. */
 .activity-records-table{min-width:940px}
+
+.request-status-form{width:220px;min-width:0;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start}.request-status-form select{width:100%;min-width:0}.request-status-form input[name=reason]{grid-column:1/-1;width:100%;min-width:0}.request-status-form small{grid-column:1/-1}@media(max-width:700px){.request-status-form{width:100%}}
