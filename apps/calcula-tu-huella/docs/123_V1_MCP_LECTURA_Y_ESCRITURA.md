@@ -52,6 +52,12 @@ La integración actual puede seguir coexistiendo con MCP durante la transición.
 
 **Siguiente entrega de ingeniería:** incremento 1, aislado y sin llamadas externas. No se atribuye avance funcional comercial hasta que pase los gates de seguridad, aislamiento, pruebas de contrato e integración descritos arriba.
 
+## Nota de implementación MCP
+
+El runtime actual es Python 3.12 con FastAPI. El SDK oficial de Python para MCP (línea v2) requiere Python 3.11+ y permite montar el transporte **Streamable HTTP** como aplicación ASGI dentro de una app existente. Es el candidato técnico para el adaptador; la implementación debe fijar una versión concreta en dependencias y validar explícitamente DNS rebinding, allowlist de host/origen y límite de cuerpo. La configuración segura para localhost no debe trasladarse a un dominio público sin ajustar esa allowlist.
+
+Referencias oficiales consultadas: [instalación del SDK Python](https://py.sdk.modelcontextprotocol.io/get-started/installation/), [montaje ASGI](https://github.com/modelcontextprotocol/python-sdk/blob/main/docs/run/asgi.md) y [migración a SDK v2](https://py.sdk.modelcontextprotocol.io/migration/).
+
 ## Despliegue por etapas
 
 1. Contrato de herramientas y pruebas con datos sintéticos, incluyendo lectura y escrituras aisladas en un tenant de prueba.
