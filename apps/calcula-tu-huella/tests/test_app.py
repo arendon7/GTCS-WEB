@@ -901,7 +901,7 @@ def test_completed_information_request_can_only_be_reopened_by_consulting_roles(
         login(client, "consultor@calculatuhuella.local")
         reopened = client.post(
             f"/informacion/solicitudes/{request_id}/estado",
-            data={"status": "Pendiente"},
+            data={"status": "Pendiente", "reason": "El equipo recibió nueva información para revisar."},
             follow_redirects=False,
         )
         assert reopened.status_code == 303
@@ -953,7 +953,7 @@ def test_only_administrator_can_close_information_request_with_pending_items():
         login(client, "admin@calculatuhuella.local")
         closed = client.post(
             f"/informacion/solicitudes/{request_id}/estado",
-            data={"status": "Cerrada con pendientes"},
+            data={"status": "Cerrada con pendientes", "reason": "El área aún no entregó todos los soportes del periodo."},
             follow_redirects=False,
         )
         assert closed.status_code == 303
@@ -978,7 +978,11 @@ def test_closed_with_pending_request_can_be_reopened_by_consultant_only():
         assert denied.status_code == 403
         client.post("/logout")
         login(client, "consultor@calculatuhuella.local")
-        reopened = client.post(f"/informacion/solicitudes/{request_id}/estado", data={"status": "Pendiente"}, follow_redirects=False)
+        reopened = client.post(
+            f"/informacion/solicitudes/{request_id}/estado",
+            data={"status": "Pendiente", "reason": "El equipo recibió nuevos antecedentes para revisar."},
+            follow_redirects=False,
+        )
         assert reopened.status_code == 303
 
     with SessionLocal() as session:
