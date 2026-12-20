@@ -89,6 +89,7 @@ class MCPToolBackend(Protocol):
     async def upload_evidence(
         self,
         principal: MCPPrincipal,
+        idempotency_key: str,
         document_ref: str,
         inventory_id: int,
         source_id: int,
@@ -100,6 +101,7 @@ class MCPToolBackend(Protocol):
     async def create_activity(
         self,
         principal: MCPPrincipal,
+        idempotency_key: str,
         source_id: int,
         period_start: date,
         period_end: date,
@@ -112,6 +114,7 @@ class MCPToolBackend(Protocol):
     async def respond_to_request(
         self,
         principal: MCPPrincipal,
+        idempotency_key: str,
         request_id: int,
         response: str,
         document_ref: str,
@@ -163,6 +166,7 @@ def build_mcp_server(
 
     @server.tool()
     async def upload_evidence(
+        idempotency_key: Annotated[str, Field(min_length=16, max_length=128, pattern="^[A-Za-z0-9._:-]+$")],
         document_ref: Annotated[str, Field(min_length=1, max_length=200)],
         inventory_id: Annotated[int, Field(gt=0)],
         source_id: Annotated[int, Field(gt=0)],
@@ -178,12 +182,13 @@ def build_mcp_server(
         if period_end < period_start:
             raise ToolError("El periodo final no puede preceder al inicial.")
         return await backend.upload_evidence(
-            principal, document_ref, inventory_id, source_id,
+            principal, idempotency_key, document_ref, inventory_id, source_id,
             period_start, period_end, notes,
         )
 
     @server.tool()
     async def submit_activity(
+        idempotency_key: Annotated[str, Field(min_length=16, max_length=128, pattern="^[A-Za-z0-9._:-]+$")],
         source_id: Annotated[int, Field(gt=0)],
         period_start: date,
         period_end: date,
@@ -200,12 +205,13 @@ def build_mcp_server(
         if period_end < period_start:
             raise ToolError("El periodo final no puede preceder al inicial.")
         return await backend.create_activity(
-            principal, source_id, period_start, period_end,
+            principal, idempotency_key, source_id, period_start, period_end,
             value, unit, origin, notes,
         )
 
     @server.tool()
     async def respond_to_information_request(
+        idempotency_key: Annotated[str, Field(min_length=16, max_length=128, pattern="^[A-Za-z0-9._:-]+$")],
         request_id: Annotated[int, Field(gt=0)],
         response: Annotated[str, Field(min_length=1, max_length=5000)],
         confirm_reply: bool,
@@ -216,7 +222,7 @@ def build_mcp_server(
         if not confirm_reply:
             raise ToolError("Confirma esta respuesta concreta en el cliente antes de enviarla.")
         return await backend.respond_to_request(
-            principal, request_id, response, document_ref,
+            principal, idempotency_key, request_id, response, document_ref,
         )
 
     return server

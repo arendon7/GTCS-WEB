@@ -26,7 +26,7 @@ Cada empresa podrá conectar sistemas que autorice para consultar información, 
 ## Controles y aceptación
 
 1. Toda llamada se autentica y autoriza por organización, usuario, herramienta y operación; los identificadores de otra empresa no permiten leer ni modificar sus recursos.
-2. Cada escritura deja actor, organización, herramienta, recurso, momento, resultado y referencia al origen en la auditoría. Las operaciones de carga y creación son idempotentes o detectan duplicados.
+2. Cada escritura deja actor, organización, herramienta, recurso, momento, resultado y referencia al origen en la auditoría. Las operaciones de carga y creación reciben una clave de idempotencia; el backend debe guardarla con ámbito de empresa, actor y herramienta, y devolver el resultado previo o un conflicto ante un reintento incompatible.
 3. Los archivos se validan por tipo, tamaño, malware y asociación; la carga queda en estado de revisión y nunca aprueba automáticamente el soporte ni la actividad.
 4. Las credenciales de conectores se revocan y rotan sin exponer secretos al modelo, a logs ni a respuestas de herramientas. El cliente puede desconectar un sistema y consultar el historial de acceso.
 5. Pruebas de aceptación cubren lectura y escritura autorizadas, denegación por rol, aislamiento multiempresa, carga duplicada, auditoría, revocación, errores/reintentos y confirmación antes de acciones sensibles.
@@ -44,7 +44,7 @@ La integración actual puede seguir coexistiendo con MCP durante la transición.
 
 ## Incrementos de implementación
 
-1. **Contrato local sin credenciales:** servidor MCP con herramientas tipadas y conector falso; verificar protocolo, esquemas, errores y aislamiento por empresa con fixtures sintéticos. El primer corte local de este contrato ya está en el árbol de trabajo y aún no acredita transporte ni conexión comercial.
+1. **Contrato local sin credenciales:** servidor MCP con herramientas tipadas y conector falso; verificar protocolo, esquemas, errores, aislamiento por empresa, confirmación por operación y paso de claves de idempotencia al backend con fixtures sintéticos. El contrato actual valida y pasa la clave; todavía no acredita que un backend persistente suprima duplicados ni que exista conexión comercial.
 2. **Autorización y auditoría:** montar MCP remoto con OAuth compatible con clientes MCP, principal derivado del token verificado, actor/organización, scopes de lectura y escritura, revocación, idempotencia y registro de operación. Probar onboarding y consentimiento de escrituras desde Codex y Claude Code con dos organizaciones sintéticas. Añadir migración solo después de reconciliar la secuencia de migraciones activa.
 3. **Lectura Microsoft 365:** buscar metadatos y documentos autorizados en SharePoint/OneDrive y mensajes de Outlook; devolver candidatos con vínculo de origen, periodo y razones de coincidencia. El resultado es sugerencia, no validación del soporte.
 4. **Escritura documental:** cargar el archivo elegido al repositorio de la empresa con validación, hash, clasificación de fuente/periodo, idempotencia y estado pendiente de revisión.

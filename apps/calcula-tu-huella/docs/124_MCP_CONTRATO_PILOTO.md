@@ -41,9 +41,9 @@ Estos son ejemplos de instalación, no prueban que el endpoint actual acepte OAu
 | --- | --- | --- |
 | `list_emission_sources` | `b2g:read` | Lista fuentes de la organización autenticada. |
 | `search_enterprise_documents` | `b2g:read` | Busca metadatos en SharePoint, OneDrive u Outlook autorizados. |
-| `upload_evidence` | `b2g:evidence:write` | Copia un documento identificado por referencia opaca solo con confirmación para esa carga; queda pendiente de revisión. |
-| `submit_activity` | `b2g:activity:write` | Crea actividad solo con confirmación de ese registro; queda para revisión y no permite aprobar ni calcular. |
-| `respond_to_information_request` | `b2g:requests:respond` | Envía una respuesta confirmada a una solicitud; no la cierra. |
+| `upload_evidence` | `b2g:evidence:write` | Copia un documento identificado por referencia opaca solo con confirmación para esa carga y una clave de idempotencia; queda pendiente de revisión. |
+| `submit_activity` | `b2g:activity:write` | Crea actividad solo con confirmación de ese registro y una clave de idempotencia; queda para revisión y no permite aprobar ni calcular. |
+| `respond_to_information_request` | `b2g:requests:respond` | Envía una respuesta confirmada con clave de idempotencia a una solicitud; no la cierra. |
 
 Organización y actor vienen del token verificado, nunca de argumentos del modelo. Todas las llamadas al backend reciben esa identidad y deben comprobar de nuevo la pertenencia de inventario, fuente, documento y solicitud a la organización. No se acepta URL remota arbitraria para buscar o cargar archivos.
 
@@ -55,6 +55,7 @@ Organización y actor vienen del token verificado, nunca de argumentos del model
 - El código de este corte vive en `app/mcp_contract.py`; `requirements-dev.txt` fija `mcp==2.3.0` solo para este contrato y sus pruebas. Se añade la dependencia de producción al montar el endpoint autenticado.
 - `tests/test_mcp_contract.py` ejercita las cinco herramientas mediante el cliente SDK en memoria: lectura de fuentes, búsqueda documental sintética, carga, creación de actividad y respuesta a solicitud. También conecta por Streamable HTTP a un servidor ASGI sintético: dos tokens de lectura reciben datos de organizaciones distintas, el token con permiso escribe evidencia con confirmación, y la misma carga se rechaza para lectura solamente o sin confirmación antes de llegar al backend. Cubre además rechazo de periodos inválidos.
 - La confirmación se envía por operación (`confirm_upload`, `confirm_submit`, `confirm_reply`) y no amplía scopes ni permisos. Es una guarda del contrato MCP, no prueba criptográfica de quién pulsó confirmar; la aceptación desde Codex y Claude debe verificar que ambos clientes soliciten confirmación del usuario antes de estas llamadas.
+- Cada escritura requiere una clave de idempotencia con formato acotado, que el contrato pasa al backend junto con la empresa y el actor verificados. El backend de aplicación todavía debe persistir esa clave por ámbito y garantizar resultado estable en reintentos; el corte in-memory no demuestra deduplicación persistente.
 - La suite completa de esta candidata pasó **284 pruebas** en 200.47 s con una advertencia existente de Starlette/AnyIO. Incluye el contrato MCP y corresponde a este checkout local; el gate de CI del PR aún debe correr sobre el head que incorpore este incremento.
 - La prueba Streamable HTTP usa dos tokens sintéticos y un backend de prueba; no prueba OAuth integrado, conexión desde las aplicaciones Codex o Claude Code, ni backend de base de datos, conector Microsoft real, auditoría persistente, malware scanning o idempotencia. Esos gates siguen pendientes.
 - La aceptación deberá ejecutar los ejemplos anteriores con dos organizaciones sintéticas y verificar el mismo contrato desde Codex y Claude Code. Un cliente con solo lectura debe fallar al intentar cargar evidencia; un cliente con permiso de escritura podrá subir y enviar el registro a revisión, nunca aprobarlo.
