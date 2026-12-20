@@ -89,7 +89,7 @@ def _access_token(*, org=41, subject="client-user-7", scopes=(READ_SCOPE,)):
         client_id="synthetic-mcp-client",
         subject=subject,
         scopes=list(scopes),
-        claims={"organization_id": org},
+        claims={"organization_id": org, "user_id": 7},
         resource="https://mcp.example.test/mcp",
     )
 
@@ -100,14 +100,18 @@ def test_principal_comes_from_verified_token_and_requires_tool_scope():
         ACTIVITY_WRITE_SCOPE,
     )
 
-    assert principal == MCPPrincipal(41, "client-user-7", frozenset({READ_SCOPE, ACTIVITY_WRITE_SCOPE}))
+    assert principal == MCPPrincipal(41, 7, "client-user-7", frozenset({READ_SCOPE, ACTIVITY_WRITE_SCOPE}))
 
 
 def test_principal_rejects_missing_identity_tenant_or_scope():
     with pytest.raises(ToolError, match="autenticada"):
         principal_from_access_token(None, READ_SCOPE)
-    with pytest.raises(ToolError, match="organización y actor"):
+    with pytest.raises(ToolError, match="organización, usuario y actor"):
         principal_from_access_token(_access_token(org=True), READ_SCOPE)
+    missing_user = _access_token()
+    missing_user.claims = {"organization_id": 41}
+    with pytest.raises(ToolError, match="organización, usuario y actor"):
+        principal_from_access_token(missing_user, READ_SCOPE)
     with pytest.raises(ToolError, match="permiso"):
         principal_from_access_token(_access_token(scopes=(READ_SCOPE,)), EVIDENCE_WRITE_SCOPE)
 
@@ -146,13 +150,13 @@ def test_streamable_http_client_gets_only_sources_for_its_authenticated_organiza
     assert org_41.structured_content == {
         "result": [{"source_id": 12, "organization_id": 41}]
     }
-    assert backend.calls[-1][1] == MCPPrincipal(41, "client-41", frozenset({READ_SCOPE}))
+    assert backend.calls[-1][1] == MCPPrincipal(41, 7, "client-41", frozenset({READ_SCOPE}))
 
     org_42 = asyncio.run(call_for("read-org-42", "list_emission_sources", {}))
     assert org_42.structured_content == {
         "result": [{"source_id": 12, "organization_id": 42}]
     }
-    assert backend.calls[-1][1] == MCPPrincipal(42, "client-42", frozenset({READ_SCOPE}))
+    assert backend.calls[-1][1] == MCPPrincipal(42, 7, "client-42", frozenset({READ_SCOPE}))
 
     upload_arguments = {
         "document_ref": "synthetic-doc-41",
@@ -171,7 +175,7 @@ def test_streamable_http_client_gets_only_sources_for_its_authenticated_organiza
     }
     assert backend.calls[-1][0] == "upload_evidence"
     assert backend.calls[-1][1] == MCPPrincipal(
-        41, "client-41", frozenset({READ_SCOPE, EVIDENCE_WRITE_SCOPE})
+        41, 7, "client-41", frozenset({READ_SCOPE, EVIDENCE_WRITE_SCOPE})
     )
     calls_after_upload = len(backend.calls)
 
@@ -311,6 +315,7 @@ def test_mcp_read_and_write_tools_execute_with_verified_tenant_context():
     ]
     assert all(call[1].organization_id == 73 for call in backend.calls)
     assert all(call[1].actor_id == "synthetic-customer-user" for call in backend.calls)
+    assert all(call[1].user_id == 7 for call in backend.calls)
     assert backend.calls[2][2] == "upload-org73-jan2025-001"
     assert backend.calls[2][3] == "demo-doc-1"
     assert backend.calls[3][2] == "activity-org73-jan2025-001"

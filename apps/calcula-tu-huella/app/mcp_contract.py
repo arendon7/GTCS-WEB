@@ -36,6 +36,7 @@ class MCPPrincipal:
     """Identity and tenant claims taken only from a verified OAuth token."""
 
     organization_id: int
+    user_id: int
     actor_id: str
     scopes: frozenset[str]
 
@@ -49,6 +50,7 @@ def principal_from_access_token(
 
     claims = token.claims or {}
     raw_organization_id = claims.get("organization_id")
+    raw_user_id = claims.get("user_id")
     if isinstance(raw_organization_id, bool):
         organization_id = 0
     elif isinstance(raw_organization_id, int):
@@ -58,13 +60,22 @@ def principal_from_access_token(
     else:
         organization_id = 0
 
+    if isinstance(raw_user_id, bool):
+        user_id = 0
+    elif isinstance(raw_user_id, int):
+        user_id = raw_user_id
+    elif isinstance(raw_user_id, str) and raw_user_id.isdecimal():
+        user_id = int(raw_user_id)
+    else:
+        user_id = 0
+
     actor_id = (token.subject or "").strip()
     scopes = frozenset(token.scopes or ())
-    if organization_id <= 0 or not actor_id:
-        raise ToolError("El token no contiene una organización y actor válidos.")
+    if organization_id <= 0 or user_id <= 0 or not actor_id:
+        raise ToolError("El token no contiene una organización, usuario y actor válidos.")
     if required_scope not in scopes:
         raise ToolError(f"La operación requiere el permiso {required_scope}.")
-    return MCPPrincipal(organization_id, actor_id, scopes)
+    return MCPPrincipal(organization_id, user_id, actor_id, scopes)
 
 
 def _principal(required_scope: str) -> MCPPrincipal:
