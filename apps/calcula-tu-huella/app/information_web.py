@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session, selectinload
 from .calculations import recalculate_inventory, recalculate_source
 from .config import settings
 from .database import (
-    ActivityData, DataRequest, EmissionSource, EvidenceDocument, Inventory,
+    ActivityData, DataRequest, DataRequestResponse, EmissionSource, EvidenceDocument, Inventory,
     add_audit, get_db, refresh_progress,
 )
 from .period_close import assert_periods_editable
@@ -51,7 +51,12 @@ def register_information_routes(
     @app.get("/informacion", response_class=HTMLResponse)
     def information_page(request: Request, session: Session = Depends(get_db), user: dict = Depends(require_user)):
         inventory = get_inventory(session, user)
-        requests = list(session.scalars(select(DataRequest).where(DataRequest.inventory_id == inventory.id).order_by(DataRequest.due_date)))
+        requests = list(session.scalars(
+            select(DataRequest)
+            .where(DataRequest.inventory_id == inventory.id)
+            .options(selectinload(DataRequest.responses).selectinload(DataRequestResponse.evidence))
+            .order_by(DataRequest.due_date)
+        ))
         documents = list(session.scalars(select(EvidenceDocument).where(EvidenceDocument.inventory_id == inventory.id).order_by(EvidenceDocument.uploaded_at.desc())))
         records = list(
             session.scalars(
@@ -126,6 +131,7 @@ def register_information_routes(
         request_id: int,
         request: Request,
         status: str = Form(...),
+        reason: str = Form(""),
         session: Session = Depends(get_db),
         user: dict = Depends(require_user),
     ):
@@ -135,12 +141,45 @@ def register_information_routes(
         if not item:
             raise HTTPException(404, "Solicitud no encontrada")
         ensure_inventory_editable(item.inventory)
-        allowed = {"Pendiente", "En preparación", "Cargado", "En revisión", "Completado", "Devuelto"}
+        allowed = {"Pendiente", "En preparación", "Cargado", "En revisión", "Completado", "Devuelto", "Cerrada con pendientes"}
         if status not in allowed:
             raise HTTPException(400, "Estado inválido")
+        if status == "Completado" and not user["can_manage_sources"]:
+            raise HTTPException(403, "Solo el equipo de Administración o Consultoría puede cerrar una solicitud")
+        if status == "Cerrada con pendientes" and user["role"] != "Administrador":
+            raise HTTPException(403, "Solo Administración puede cerrar una solicitud con pendientes")
+        if status == "Cerrada con pendientes" and not reason.strip():
+            raise HTTPException(400, "Registra el motivo del cierre con pendientes")
+        terminal_statuses = {"Completado", "Cerrada con pendientes"}
+        was_closed = item.status in terminal_statuses
+        if item.status == "Cerrada con pendientes" and status == "Completado":
+            raise HTTPException(
+                400,
+                "Reabre primero la solicitud con un motivo antes de cerrarla como completada",
+            )
+        reopening = was_closed and status not in terminal_statuses
+        if reopening and not user["can_manage_sources"]:
+            raise HTTPException(403, "Solo Administración o Consultoría puede reabrir una solicitud cerrada")
+        if reopening and not reason.strip():
+            raise HTTPException(400, "Registra el motivo de la reapertura")
+        previous_status = item.status
         item.status = status
-        item.completed_at = datetime.now(UTC) if status == "Completado" else None
-        add_audit(session, int(user["organization_id"]), str(user["email"]), "ACTUALIZAR", "Solicitud", item.title, f"Estado: {status}")
+        item.completed_at = datetime.now(UTC) if status in terminal_statuses else None
+        action = (
+            "REABRIR" if reopening
+            else "CERRAR_CON_PENDIENTES" if status == "Cerrada con pendientes" and previous_status != status
+            else "ACTUALIZAR"
+        )
+        add_audit(
+            session,
+            int(user["organization_id"]),
+            str(user["email"]),
+            action,
+            "Solicitud",
+            item.title,
+            f"Estado anterior: {previous_status}; estado nuevo: {status}",
+            reason=reason.strip(),
+        )
         session.commit()
         set_flash(request, "El estado de la solicitud fue actualizado.")
         return RedirectResponse("/informacion", status_code=303)
