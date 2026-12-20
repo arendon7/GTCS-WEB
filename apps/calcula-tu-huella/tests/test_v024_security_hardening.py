@@ -10,7 +10,7 @@ from fastapi import FastAPI, File, UploadFile
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
-from app.database import AuditEvent, Base, ENGINE, SessionLocal, add_audit, init_db
+from app.database import AuditEvent, Base, ENGINE, EvidenceDocument, SessionLocal, add_audit, init_db
 from app.main import app
 from app.operations import create_backup, verify_audit_integrity, verify_backup_archive
 from app.security import login_throttle, validate_upload_bytes
@@ -176,6 +176,30 @@ def test_v024_csrf_enforces_limit_on_real_multipart_upload_route(monkeypatch):
     rejected = asyncio.run(submit(b"a" * (app_security.CSRF_FORM_OVERHEAD_BYTES + 1)))
     assert rejected.status_code == 413
     assert "tamaño máximo" in rejected.text
+
+
+def test_v024_real_evidence_upload_route_rejects_file_over_application_limit():
+    payload = b"x" * (app_security.settings.max_upload_mb * 1024 * 1024 + 1)
+    with TestClient(app) as client:
+        login = client.post(
+            "/login",
+            data={"email": "cliente@calculatuhuella.local", "password": "Demo2026!"},
+            follow_redirects=False,
+        )
+        assert login.status_code == 303
+        response = client.post(
+            "/informacion/evidencias/nueva",
+            data={"document_type": "Registro operativo", "period_label": "2025-01"},
+            files={"file": ("evidencia.csv", payload, "text/csv")},
+            follow_redirects=False,
+        )
+
+    assert response.status_code == 303
+    assert response.headers["location"] == "/informacion"
+    with SessionLocal() as session:
+        assert session.scalar(
+            select(EvidenceDocument).where(EvidenceDocument.name == "evidencia.csv")
+        ) is None
 
 
 def test_v024_persistent_login_throttle_survives_instances():
