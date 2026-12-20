@@ -25,7 +25,7 @@ Cada empresa podrá conectar sistemas que autorice para consultar información, 
 
 ## Controles y aceptación
 
-1. Toda llamada se autentica y autoriza por organización, usuario, herramienta y operación; los identificadores de otra empresa no permiten leer ni modificar sus recursos.
+1. Toda llamada se autentica y autoriza por organización, usuario, herramienta y operación. El token verificado debe enlazar el actor externo con un usuario activo de Back 2 Green y una membresía activa en la organización; los identificadores de otra empresa no permiten leer ni modificar sus recursos.
 2. Cada escritura deja actor, organización, herramienta, recurso, momento, resultado y referencia al origen en la auditoría. Las operaciones de carga y creación reciben una clave de idempotencia; el backend debe guardarla con ámbito de empresa, actor y herramienta, y devolver el resultado previo o un conflicto ante un reintento incompatible.
 3. Los archivos se validan por tipo, tamaño, malware y asociación; la carga queda en estado de revisión y nunca aprueba automáticamente el soporte ni la actividad.
 4. Las credenciales de conectores se revocan y rotan sin exponer secretos al modelo, a logs ni a respuestas de herramientas. El cliente puede desconectar un sistema y consultar el historial de acceso.

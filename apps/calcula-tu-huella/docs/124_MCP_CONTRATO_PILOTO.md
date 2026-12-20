@@ -45,7 +45,7 @@ Estos son ejemplos de instalación, no prueban que el endpoint actual acepte OAu
 | `submit_activity` | `b2g:activity:write` | Crea actividad solo con confirmación de ese registro y una clave de idempotencia; queda para revisión y no permite aprobar ni calcular. |
 | `respond_to_information_request` | `b2g:requests:respond` | Envía una respuesta confirmada con clave de idempotencia a una solicitud; no la cierra. |
 
-Organización y actor vienen del token verificado, nunca de argumentos del modelo. Todas las llamadas al backend reciben esa identidad y deben comprobar de nuevo la pertenencia de inventario, fuente, documento y solicitud a la organización. No se acepta URL remota arbitraria para buscar o cargar archivos.
+Organización, `user_id` interno de Back 2 Green y actor externo vienen del token verificado, nunca de argumentos del modelo. Todas las llamadas al backend reciben esa identidad y deben comprobar de nuevo que el usuario esté activo, tenga membresía y capacidad vigentes y que inventario, fuente, documento y solicitud pertenezcan a su organización. No se acepta URL remota arbitraria para buscar o cargar archivos.
 
 ## Guardas y composición pendiente
 
