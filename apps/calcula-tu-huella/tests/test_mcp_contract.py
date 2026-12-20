@@ -1,0 +1,298 @@
+import asyncio
+from datetime import date
+
+import pytest
+from mcp import Client
+from mcp.server.auth.middleware.auth_context import auth_context_var
+from mcp.server.auth.middleware.bearer_auth import AuthenticatedUser
+from mcp.server.auth.provider import AccessToken, TokenVerifier
+from mcp.server.mcpserver.exceptions import ToolError
+
+from app.mcp_contract import (
+    ACTIVITY_WRITE_SCOPE,
+    EVIDENCE_WRITE_SCOPE,
+    READ_SCOPE,
+    REQUEST_RESPONSE_SCOPE,
+    MCPPrincipal,
+    build_mcp_server,
+    principal_from_access_token,
+)
+
+
+class _DemoTokenVerifier(TokenVerifier):
+    async def verify_token(self, token: str):
+        return None
+
+
+class _NoopBackend:
+    async def list_sources(self, principal):
+        return []
+
+    async def search_documents(self, principal, provider, query, period_start, period_end, limit):
+        return []
+
+    async def upload_evidence(self, principal, document_ref, inventory_id, source_id, period_start, period_end, notes):
+        return {"status": "queued", "organization_id": principal.organization_id}
+
+    async def create_activity(self, principal, source_id, period_start, period_end, value, unit, origin, notes):
+        return {"status": "Cargado", "organization_id": principal.organization_id}
+
+    async def respond_to_request(self, principal, request_id, response, document_ref):
+        return {"status": "En revisión", "organization_id": principal.organization_id}
+
+
+class _RecordingBackend(_NoopBackend):
+    def __init__(self):
+        self.calls = []
+
+    async def list_sources(self, principal):
+        self.calls.append(("list_sources", principal))
+        return [{"source_id": 12, "organization_id": principal.organization_id}]
+
+    async def search_documents(self, principal, provider, query, period_start, period_end, limit):
+        self.calls.append(("search_documents", principal, provider, query, period_start, period_end, limit))
+        return [{"document_ref": "demo-doc-1", "organization_id": principal.organization_id}]
+
+    async def upload_evidence(self, principal, document_ref, inventory_id, source_id, period_start, period_end, notes):
+        self.calls.append(("upload_evidence", principal, document_ref, inventory_id, source_id, period_start, period_end, notes))
+        return {"status": "Pendiente de revisión", "organization_id": principal.organization_id}
+
+    async def create_activity(self, principal, source_id, period_start, period_end, value, unit, origin, notes):
+        self.calls.append(("create_activity", principal, source_id, period_start, period_end, value, unit, origin, notes))
+        return {"status": "Cargado", "organization_id": principal.organization_id}
+
+    async def respond_to_request(self, principal, request_id, response, document_ref):
+        self.calls.append(("respond_to_request", principal, request_id, response, document_ref))
+        return {"status": "En revisión", "organization_id": principal.organization_id}
+
+
+def _access_token(*, org=41, subject="client-user-7", scopes=(READ_SCOPE,)):
+    return AccessToken(
+        token="synthetic-access-token",
+        client_id="synthetic-mcp-client",
+        subject=subject,
+        scopes=list(scopes),
+        claims={"organization_id": org},
+        resource="https://mcp.example.test/mcp",
+    )
+
+
+def test_principal_comes_from_verified_token_and_requires_tool_scope():
+    principal = principal_from_access_token(
+        _access_token(org="41", scopes=(READ_SCOPE, ACTIVITY_WRITE_SCOPE)),
+        ACTIVITY_WRITE_SCOPE,
+    )
+
+    assert principal == MCPPrincipal(41, "client-user-7", frozenset({READ_SCOPE, ACTIVITY_WRITE_SCOPE}))
+
+
+def test_principal_rejects_missing_identity_tenant_or_scope():
+    with pytest.raises(ToolError, match="autenticada"):
+        principal_from_access_token(None, READ_SCOPE)
+    with pytest.raises(ToolError, match="organización y actor"):
+        principal_from_access_token(_access_token(org=True), READ_SCOPE)
+    with pytest.raises(ToolError, match="permiso"):
+        principal_from_access_token(_access_token(scopes=(READ_SCOPE,)), EVIDENCE_WRITE_SCOPE)
+
+
+def test_mcp_contract_exposes_read_and_write_tools_but_no_sensitive_decisions():
+    server = build_mcp_server(
+        _NoopBackend(),
+        token_verifier=_DemoTokenVerifier(),
+        issuer_url="https://identity.example.test/",
+        resource_server_url="https://mcp.example.test/mcp",
+    )
+
+    async def list_tools():
+        async with Client(server) as client:
+            result = await client.list_tools()
+            return {tool.name for tool in result.tools}
+
+    names = asyncio.run(list_tools())
+    assert names == {
+        "list_emission_sources",
+        "search_enterprise_documents",
+        "upload_evidence",
+        "submit_activity",
+        "respond_to_information_request",
+    }
+    assert "approve_activity" not in names
+    assert "close_request" not in names
+    assert "approve_factor" not in names
+    assert REQUEST_RESPONSE_SCOPE in {
+        READ_SCOPE,
+        EVIDENCE_WRITE_SCOPE,
+        ACTIVITY_WRITE_SCOPE,
+        REQUEST_RESPONSE_SCOPE,
+    }
+
+
+def test_mcp_server_rejects_insecure_or_non_enterprise_urls():
+    with pytest.raises(ValueError, match="HTTPS"):
+        build_mcp_server(
+            _NoopBackend(),
+            token_verifier=_DemoTokenVerifier(),
+            issuer_url="http://identity.example.test/",
+            resource_server_url="https://mcp.example.test/mcp",
+        )
+
+
+def test_mcp_read_and_write_tools_execute_with_verified_tenant_context():
+    backend = _RecordingBackend()
+    server = build_mcp_server(
+        backend,
+        token_verifier=_DemoTokenVerifier(),
+        issuer_url="https://identity.example.test/",
+        resource_server_url="https://mcp.example.test/mcp",
+    )
+    token = _access_token(
+        org=73,
+        subject="synthetic-customer-user",
+        scopes=(READ_SCOPE, EVIDENCE_WRITE_SCOPE, ACTIVITY_WRITE_SCOPE, REQUEST_RESPONSE_SCOPE),
+    )
+
+    async def exercise_tools():
+        reset_token = auth_context_var.set(AuthenticatedUser(token))
+        try:
+            async with Client(server) as client:
+                sources = await client.call_tool("list_emission_sources")
+                documents = await client.call_tool(
+                    "search_enterprise_documents",
+                    {"provider": "sharepoint", "query": "factura energía", "limit": 5},
+                )
+                evidence = await client.call_tool(
+                    "upload_evidence",
+                    {
+                        "document_ref": "demo-doc-1",
+                        "inventory_id": 4,
+                        "source_id": 12,
+                        "period_start": "2025-01-01",
+                        "period_end": "2025-01-31",
+                        "confirm_upload": True,
+                        "notes": "Archivo sintético de prueba",
+                    },
+                )
+                activity = await client.call_tool(
+                    "submit_activity",
+                    {
+                        "source_id": 12,
+                        "period_start": "2025-01-01",
+                        "period_end": "2025-01-31",
+                        "value": 12450,
+                        "unit": "kWh",
+                        "origin": "Estimación sintética",
+                        "confirm_submit": True,
+                        "notes": "Solo para ejercicio",
+                    },
+                )
+                response = await client.call_tool(
+                    "respond_to_information_request",
+                    {"request_id": 9, "response": "Respuesta sintética", "confirm_reply": True, "document_ref": "demo-doc-1"},
+                )
+                invalid_period = await client.call_tool(
+                    "submit_activity",
+                    {
+                        "source_id": 12,
+                        "period_start": "2025-02-01",
+                        "period_end": "2025-01-31",
+                        "value": 1,
+                        "unit": "kWh",
+                        "origin": "Estimación sintética",
+                        "confirm_submit": True,
+                    },
+                )
+                return sources, documents, evidence, activity, response, invalid_period
+        finally:
+            auth_context_var.reset(reset_token)
+
+    sources, documents, evidence, activity, response, invalid_period = asyncio.run(exercise_tools())
+
+    assert not sources.is_error
+    assert not documents.is_error
+    assert not evidence.is_error
+    assert not activity.is_error
+    assert not response.is_error
+    assert invalid_period.is_error
+    assert [call[0] for call in backend.calls] == [
+        "list_sources", "search_documents", "upload_evidence", "create_activity", "respond_to_request",
+    ]
+    assert all(call[1].organization_id == 73 for call in backend.calls)
+    assert all(call[1].actor_id == "synthetic-customer-user" for call in backend.calls)
+    assert backend.calls[2][2] == "demo-doc-1"
+    assert backend.calls[3][5] == 12450
+    assert backend.calls[2][5] == date(2025, 1, 1)
+
+
+def test_mcp_read_scope_cannot_call_write_tools():
+    backend = _RecordingBackend()
+    server = build_mcp_server(
+        backend,
+        token_verifier=_DemoTokenVerifier(),
+        issuer_url="https://identity.example.test/",
+        resource_server_url="https://mcp.example.test/mcp",
+    )
+    token = _access_token(org=73, scopes=(READ_SCOPE,))
+
+    async def submit_without_write_scope():
+        reset_token = auth_context_var.set(AuthenticatedUser(token))
+        try:
+            async with Client(server) as client:
+                return await client.call_tool(
+                    "upload_evidence",
+                    {
+                        "document_ref": "demo-doc-1",
+                        "inventory_id": 4,
+                        "source_id": 12,
+                        "period_start": "2025-01-01",
+                        "period_end": "2025-01-31",
+                        "confirm_upload": True,
+                    },
+                )
+        finally:
+            auth_context_var.reset(reset_token)
+
+    result = asyncio.run(submit_without_write_scope())
+
+    assert result.is_error
+    assert backend.calls == []
+
+
+def test_mcp_writes_require_operation_specific_client_confirmation():
+    backend = _RecordingBackend()
+    server = build_mcp_server(
+        backend,
+        token_verifier=_DemoTokenVerifier(),
+        issuer_url="https://identity.example.test/",
+        resource_server_url="https://mcp.example.test/mcp",
+    )
+    token = _access_token(
+        org=73,
+        scopes=(READ_SCOPE, EVIDENCE_WRITE_SCOPE, ACTIVITY_WRITE_SCOPE, REQUEST_RESPONSE_SCOPE),
+    )
+
+    async def submit_unconfirmed_writes():
+        reset_token = auth_context_var.set(AuthenticatedUser(token))
+        try:
+            async with Client(server) as client:
+                evidence = await client.call_tool(
+                    "upload_evidence",
+                    {"document_ref": "demo-doc-1", "inventory_id": 4, "source_id": 12,
+                     "period_start": "2025-01-01", "period_end": "2025-01-31", "confirm_upload": False},
+                )
+                activity = await client.call_tool(
+                    "submit_activity",
+                    {"source_id": 12, "period_start": "2025-01-01", "period_end": "2025-01-31",
+                     "value": 12450, "unit": "kWh", "origin": "Estimación sintética", "confirm_submit": False},
+                )
+                reply = await client.call_tool(
+                    "respond_to_information_request",
+                    {"request_id": 9, "response": "Respuesta sintética", "confirm_reply": False},
+                )
+                return evidence, activity, reply
+        finally:
+            auth_context_var.reset(reset_token)
+
+    results = asyncio.run(submit_unconfirmed_writes())
+
+    assert all(result.is_error for result in results)
+    assert backend.calls == []

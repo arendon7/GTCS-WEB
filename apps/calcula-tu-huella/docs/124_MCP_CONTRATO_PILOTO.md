@@ -1,0 +1,71 @@
+# Contrato MCP ejecutable · primer corte
+
+## Estado
+
+Hay un primer piloto ejecutable en memoria, sin conexión externa. No hay endpoint MCP montado, identidad OAuth de producción, conector Microsoft Graph, persistencia MCP ni cobro. El servidor no está expuesto desde la app.
+
+## Requisito de producto confirmado · 20 de diciembre de 2026
+
+Cada empresa debe poder conectar su propio cliente LLM compatible con MCP. Codex y Claude Code son los primeros clientes previstos. Desde el cliente LLM se deben poder consultar fuentes y documentos, cargar evidencias, registrar actividad y responder solicitudes; las escrituras requieren scopes separados y dejan el dato pendiente de revisión. El LLM nunca aprueba datos, evidencia o factores, ni cierra excepciones. La identidad del cliente LLM pertenece a la empresa; B2G autentica y autoriza el acceso a sus propios recursos por organización, actor, herramienta y operación. La conexión a Microsoft 365 es un conector de datos aparte y solo busca en ubicaciones que la empresa autorice.
+
+Esta confirmación es alcance de V1.0, no evidencia de integración comercial: el corte ejecutable sigue siendo el contrato in-memory descrito abajo, sin HTTP OAuth montado ni prueba de conexión real desde Codex o Claude.
+
+## Conexión desde el LLM elegido por la empresa
+
+La empresa conecta su propio cliente LLM al endpoint HTTPS MCP de B2G. Codex y Claude Code son los primeros objetivos de compatibilidad; el modelo, proveedor y cuenta de inferencia los administra la empresa. B2G no recibe por esta conexión las credenciales del proveedor LLM. La autorización MCP protege las llamadas al servidor B2G y no delega al modelo acceso directo a la base de datos ni a Microsoft 365.
+
+Cuando el endpoint OAuth esté implementado, la guía de instalación para clientes puede partir de estos ejemplos con una URL de ejemplo que debe reemplazarse por la dirección real del entorno:
+
+**Codex** (`~/.codex/config.toml`):
+
+```toml
+[mcp_servers.back2green]
+url = "https://b2g.example.com/mcp"
+auth = "oauth"
+```
+
+Luego autenticar la conexión con `codex mcp login back2green` y confirmar en `/mcp` que el servidor esté disponible.
+
+**Claude Code:**
+
+```sh
+claude mcp add --transport http back2green https://b2g.example.com/mcp
+```
+
+Después, iniciar Claude Code, abrir `/mcp` y completar la autorización OAuth del servidor. Confirmar el estado con `claude mcp get back2green`.
+
+Estos son ejemplos de instalación, no prueban que el endpoint actual acepte OAuth. En el corte actual no hay endpoint montado en esta aplicación ni aceptación real desde ninguno de los dos clientes; no repartir claves API compartidas como sustituto de esa autenticación.
+
+## Herramientas de contrato
+
+| Herramienta | Permiso | Comportamiento esperado |
+| --- | --- | --- |
+| `list_emission_sources` | `b2g:read` | Lista fuentes de la organización autenticada. |
+| `search_enterprise_documents` | `b2g:read` | Busca metadatos en SharePoint, OneDrive u Outlook autorizados. |
+| `upload_evidence` | `b2g:evidence:write` | Copia un documento identificado por referencia opaca solo con confirmación para esa carga; queda pendiente de revisión. |
+| `submit_activity` | `b2g:activity:write` | Crea actividad solo con confirmación de ese registro; queda para revisión y no permite aprobar ni calcular. |
+| `respond_to_information_request` | `b2g:requests:respond` | Envía una respuesta confirmada a una solicitud; no la cierra. |
+
+Organización y actor vienen del token verificado, nunca de argumentos del modelo. Todas las llamadas al backend reciben esa identidad y deben comprobar de nuevo la pertenencia de inventario, fuente, documento y solicitud a la organización. No se acepta URL remota arbitraria para buscar o cargar archivos.
+
+## Guardas y composición pendiente
+
+- Solo se admite issuer y recurso HTTPS; el SDK comprueba que el token se emitió para este recurso.
+- Al montar Streamable HTTP hay que configurar host/origin allowlist, DNS-rebinding, CORS solo si se usa navegador y tamaño máximo de carga. El `lifespan` de FastAPI debe iniciar el gestor de sesiones MCP.
+- El proveedor OAuth debe entregar permisos cortos y verificables por herramienta. El token del cliente no puede elevar a Administración o Revisor.
+- El código de este corte vive en `app/mcp_contract.py`; `requirements-dev.txt` fija `mcp==2.3.0` solo para este contrato y sus pruebas. Se añade la dependencia de producción al montar el endpoint autenticado.
+- `tests/test_mcp_contract.py` ejercita las cinco herramientas mediante el cliente SDK en memoria: lectura de fuentes, búsqueda documental sintética, carga, creación de actividad y respuesta a solicitud. Verifica organización/actor desde un token sintético, rechazo de una escritura sin scope, rechazo de cada escritura sin confirmación y rechazo de un periodo inválido antes de llamar al backend.
+- La confirmación se envía por operación (`confirm_upload`, `confirm_submit`, `confirm_reply`) y no amplía scopes ni permisos. Es una guarda del contrato MCP, no prueba criptográfica de quién pulsó confirmar; la aceptación desde Codex y Claude debe verificar que ambos clientes soliciten confirmación del usuario antes de estas llamadas.
+- La suite completa pasó **279 pruebas** en 193.04 s con una advertencia existente de Starlette/AnyIO. Ese resultado corresponde a este checkout local; el gate de CI del PR aún debe correr sobre el head que incorpore este incremento.
+- El cliente SDK en memoria no valida HTTP OAuth ni demuestra aislamiento en un backend de base de datos, un conector real, auditoría persistente, malware scanning o idempotencia. El gate de transporte autenticado y backend multiempresa sigue pendiente.
+- La aceptación deberá ejecutar los ejemplos anteriores con dos organizaciones sintéticas y verificar el mismo contrato desde Codex y Claude Code. Un cliente con solo lectura debe fallar al intentar cargar evidencia; un cliente con permiso de escritura podrá subir y enviar el registro a revisión, nunca aprobarlo.
+
+## Siguiente orden de ingeniería
+
+1. Adaptador OAuth 2.1 de la plataforma y credenciales de integración con scopes administrables, revocación y expiración.
+2. Backend de aplicación que reusa las validaciones existentes y aplica separación de empresa en cada operación.
+3. Adaptador Microsoft Graph para búsqueda de facturas/soportes y carga controlada a SharePoint/OneDrive/Outlook según permisos acordados.
+4. Pruebas HTTP con tokens válidos, expirados, sin scope, recurso incorrecto y organización cruzada; límites de contenido, SSRF y auditoría.
+5. Ledger de eventos de uso. No cobrar tokens de un modelo externo sin telemetría del proveedor o proxy propio confiable.
+
+Este corte no es todavía una integración empresarial instalable ni se cuenta como porcentaje V1.0 hasta completar transporte autenticado, conectores, pruebas, integración en `main` y aceptación.
