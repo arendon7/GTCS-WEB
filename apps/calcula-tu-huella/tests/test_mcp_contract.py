@@ -1,4 +1,5 @@
 import asyncio
+import json
 from datetime import date
 
 import httpx2
@@ -83,6 +84,23 @@ class _RecordingBackend(_NoopBackend):
         return {"status": "En revisión", "organization_id": principal.organization_id}
 
 
+class _TestIdempotencyStore:
+    def __init__(self):
+        self.results = {}
+
+    async def execute(self, principal, tool_name, idempotency_key, payload, operation):
+        scope = (principal.organization_id, principal.user_id, principal.actor_id, tool_name, idempotency_key)
+        request = json.dumps(payload, sort_keys=True)
+        if scope in self.results:
+            request_before, result = self.results[scope]
+            if request_before != request:
+                raise ToolError("La clave de idempotencia ya se usó con otro contenido.")
+            return result
+        result = await operation()
+        self.results[scope] = (request, result)
+        return result
+
+
 def _access_token(*, org=41, subject="client-user-7", scopes=(READ_SCOPE,)):
     return AccessToken(
         token="synthetic-access-token",
@@ -125,6 +143,7 @@ def test_streamable_http_client_gets_only_sources_for_its_authenticated_organiza
             token_verifier=_ScopedTokenVerifier(),
             issuer_url="https://identity.example.test/",
             resource_server_url="https://mcp.example.test/mcp",
+            idempotency_store=_TestIdempotencyStore(),
         )
         app = server.streamable_http_app(
             streamable_http_path="/mcp",
@@ -238,6 +257,7 @@ def test_mcp_read_and_write_tools_execute_with_verified_tenant_context():
         token_verifier=_DemoTokenVerifier(),
         issuer_url="https://identity.example.test/",
         resource_server_url="https://mcp.example.test/mcp",
+        idempotency_store=_TestIdempotencyStore(),
     )
     token = _access_token(
         org=73,
@@ -353,6 +373,42 @@ def test_mcp_read_scope_cannot_call_write_tools():
             auth_context_var.reset(reset_token)
 
     result = asyncio.run(submit_without_write_scope())
+
+    assert result.is_error
+    assert backend.calls == []
+
+
+def test_mcp_write_fails_closed_when_persistent_idempotency_is_not_configured():
+    backend = _RecordingBackend()
+    server = build_mcp_server(
+        backend,
+        token_verifier=_DemoTokenVerifier(),
+        issuer_url="https://identity.example.test/",
+        resource_server_url="https://mcp.example.test/mcp",
+    )
+    token = _access_token(org=73, scopes=(READ_SCOPE, ACTIVITY_WRITE_SCOPE))
+
+    async def submit_without_store():
+        reset_token = auth_context_var.set(AuthenticatedUser(token))
+        try:
+            async with Client(server) as client:
+                return await client.call_tool(
+                    "submit_activity",
+                    {
+                        "source_id": 12,
+                        "period_start": "2025-01-01",
+                        "period_end": "2025-01-31",
+                        "value": 12450,
+                        "unit": "kWh",
+                        "origin": "Estimación sintética",
+                        "idempotency_key": "activity-no-store-demo-01",
+                        "confirm_submit": True,
+                    },
+                )
+        finally:
+            auth_context_var.reset(reset_token)
+
+    result = asyncio.run(submit_without_store())
 
     assert result.is_error
     assert backend.calls == []

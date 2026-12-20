@@ -44,7 +44,7 @@ La integración actual puede seguir coexistiendo con MCP durante la transición.
 
 ## Incrementos de implementación
 
-1. **Contrato local sin credenciales:** servidor MCP con herramientas tipadas y conector falso; verificar protocolo, esquemas, errores, aislamiento por empresa, confirmación por operación y paso de claves de idempotencia al backend con fixtures sintéticos. El contrato actual valida y pasa la clave; todavía no acredita que un backend persistente suprima duplicados ni que exista conexión comercial.
+1. **Contrato local sin credenciales:** servidor MCP con herramientas tipadas y conector falso; verificar protocolo, esquemas, errores, aislamiento por empresa, confirmación por operación y paso de claves de idempotencia al backend con fixtures sintéticos. Avance en candidata local: se añadió `SQLAlchemyMCPIdempotencyStore`, con clave única por empresa/usuario/actor/herramienta, hash de la solicitud, reproducción de respuestas terminadas, rechazo de reuso con contenido distinto y bloqueo de reintentos cuyo resultado quedó incierto. El servidor falla cerrado para escritura si no se le inyecta un almacén. La operación de dominio todavía debe aplicar la misma clave en su transacción: el intervalo entre un efecto externo y la persistencia de la respuesta no se puede resolver solo con esta tabla.
 2. **Autorización y auditoría:** montar MCP remoto con OAuth compatible con clientes MCP, principal derivado del token verificado, actor/organización, scopes de lectura y escritura, revocación, idempotencia y registro de operación. Probar onboarding y consentimiento de escrituras desde Codex y Claude Code con dos organizaciones sintéticas. Añadir migración solo después de reconciliar la secuencia de migraciones activa.
 3. **Lectura Microsoft 365:** buscar metadatos y documentos autorizados en SharePoint/OneDrive y mensajes de Outlook; devolver candidatos con vínculo de origen, periodo y razones de coincidencia. El resultado es sugerencia, no validación del soporte.
 4. **Escritura documental:** cargar el archivo elegido al repositorio de la empresa con validación, hash, clasificación de fuente/periodo, idempotencia y estado pendiente de revisión.
@@ -52,6 +52,15 @@ La integración actual puede seguir coexistiendo con MCP durante la transición.
 6. **Medición auditable:** ledger por llamada/operación, con unidades externas observables. Mantener los contadores de plan separados y decidir modelo de cobro cuando exista una fuente fiable de tokens y aprobación comercial/legal.
 
 **Siguiente entrega de ingeniería:** incremento 1, aislado y sin llamadas externas. No se atribuye avance funcional comercial hasta que pase los gates de seguridad, aislamiento, pruebas de contrato e integración descritos arriba.
+
+### Corte local de idempotencia persistente
+
+- La migración candidata `20261219_0035` crea el registro de idempotencia con unicidad multiempresa y conserva el historial en downgrade.
+- La migración se aplicó en una SQLite temporal y aislada desde la base vacía hasta `20261219_0035`.
+- Se agregaron pruebas de replay entre instancias del almacén, rechazo de contenido cambiado, aislamiento por actor, bloqueo de escrituras sin almacén y reconciliación explícita después de un resultado incierto.
+- En la última candidata, las pruebas focales de MCP pasaron **13 pruebas**; la suite completa de `apps/calcula-tu-huella` pasó **292 pruebas en 209.23 s**, con una advertencia deprecada existente de Starlette/AnyIO. `git diff --check` también pasó.
+- No está montado un servidor MCP en la aplicación web, no existe todavía una implementación que conecte este almacén con las mutaciones persistentes de la app y no se hicieron llamadas a Microsoft 365. Por tanto, este corte sigue siendo infraestructura local verificable, no una integración comercial habilitada.
+- La migración depende de `20261218_0034`, que a su vez depende de `20261217_0033`; la colisión conocida de esa `0033` con el trabajo de ROE/RUA debe reconciliarse antes de integrar ambas ramas o publicar la cadena.
 
 ## Nota de implementación MCP
 

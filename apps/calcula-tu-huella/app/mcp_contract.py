@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date
-from typing import Annotated, Literal, Protocol
+from typing import Annotated, Awaitable, Callable, Literal, Mapping, Protocol
 
 from mcp.server import MCPServer
 from mcp.server.auth.middleware.auth_context import get_access_token
@@ -109,6 +109,7 @@ class MCPToolBackend(Protocol):
         notes: str,
     ) -> dict[str, object]: ...
 
+
     async def create_activity(
         self,
         principal: MCPPrincipal,
@@ -132,12 +133,25 @@ class MCPToolBackend(Protocol):
     ) -> dict[str, object]: ...
 
 
+class MCPIdempotencyStore(Protocol):
+    """Durable store that replays completed writes and rejects key reuse."""
+
+    async def execute(
+        self,
+        principal: MCPPrincipal,
+        tool_name: str,
+        idempotency_key: str,
+        payload: Mapping[str, object],
+        operation: Callable[[], Awaitable[dict[str, object]]],
+    ) -> dict[str, object]: ...
+
 def build_mcp_server(
     backend: MCPToolBackend,
     *,
     token_verifier: TokenVerifier,
     issuer_url: str,
     resource_server_url: str,
+    idempotency_store: MCPIdempotencyStore | None = None,
 ) -> MCPServer:
     """Build the scoped tool contract; callers own secure ASGI mounting."""
 
@@ -155,6 +169,11 @@ def build_mcp_server(
             validate_token_resource=True,
         ),
     )
+
+    def _write_store() -> MCPIdempotencyStore:
+        if idempotency_store is None:
+            raise ToolError("Las escrituras MCP no están habilitadas: falta persistencia de idempotencia.")
+        return idempotency_store
 
     @server.tool()
     async def list_emission_sources() -> list[dict[str, object]]:
@@ -192,9 +211,22 @@ def build_mcp_server(
             raise ToolError("Confirma esta carga concreta en el cliente antes de continuar.")
         if period_end < period_start:
             raise ToolError("El periodo final no puede preceder al inicial.")
-        return await backend.upload_evidence(
-            principal, idempotency_key, document_ref, inventory_id, source_id,
-            period_start, period_end, notes,
+        return await _write_store().execute(
+            principal,
+            "upload_evidence",
+            idempotency_key,
+            {
+                "document_ref": document_ref,
+                "inventory_id": inventory_id,
+                "source_id": source_id,
+                "period_start": period_start.isoformat(),
+                "period_end": period_end.isoformat(),
+                "notes": notes,
+            },
+            lambda: backend.upload_evidence(
+                principal, idempotency_key, document_ref, inventory_id, source_id,
+                period_start, period_end, notes,
+            ),
         )
 
     @server.tool()
@@ -215,9 +247,23 @@ def build_mcp_server(
             raise ToolError("Confirma este registro concreto en el cliente antes de enviarlo.")
         if period_end < period_start:
             raise ToolError("El periodo final no puede preceder al inicial.")
-        return await backend.create_activity(
-            principal, idempotency_key, source_id, period_start, period_end,
-            value, unit, origin, notes,
+        return await _write_store().execute(
+            principal,
+            "submit_activity",
+            idempotency_key,
+            {
+                "source_id": source_id,
+                "period_start": period_start.isoformat(),
+                "period_end": period_end.isoformat(),
+                "value": value,
+                "unit": unit,
+                "origin": origin,
+                "notes": notes,
+            },
+            lambda: backend.create_activity(
+                principal, idempotency_key, source_id, period_start, period_end,
+                value, unit, origin, notes,
+            ),
         )
 
     @server.tool()
@@ -232,8 +278,18 @@ def build_mcp_server(
         principal = _principal(REQUEST_RESPONSE_SCOPE)
         if not confirm_reply:
             raise ToolError("Confirma esta respuesta concreta en el cliente antes de enviarla.")
-        return await backend.respond_to_request(
-            principal, idempotency_key, request_id, response, document_ref,
+        return await _write_store().execute(
+            principal,
+            "respond_to_information_request",
+            idempotency_key,
+            {
+                "request_id": request_id,
+                "response": response,
+                "document_ref": document_ref,
+            },
+            lambda: backend.respond_to_request(
+                principal, idempotency_key, request_id, response, document_ref,
+            ),
         )
 
     return server
