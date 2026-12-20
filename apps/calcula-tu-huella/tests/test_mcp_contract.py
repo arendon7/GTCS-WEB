@@ -48,13 +48,13 @@ class _NoopBackend:
     async def search_documents(self, principal, provider, query, period_start, period_end, limit):
         return []
 
-    async def upload_evidence(self, principal, document_ref, inventory_id, source_id, period_start, period_end, notes):
+    async def upload_evidence(self, principal, idempotency_key, document_ref, inventory_id, source_id, period_start, period_end, notes):
         return {"status": "queued", "organization_id": principal.organization_id}
 
-    async def create_activity(self, principal, source_id, period_start, period_end, value, unit, origin, notes):
+    async def create_activity(self, principal, idempotency_key, source_id, period_start, period_end, value, unit, origin, notes):
         return {"status": "Cargado", "organization_id": principal.organization_id}
 
-    async def respond_to_request(self, principal, request_id, response, document_ref):
+    async def respond_to_request(self, principal, idempotency_key, request_id, response, document_ref):
         return {"status": "En revisión", "organization_id": principal.organization_id}
 
 
@@ -70,16 +70,16 @@ class _RecordingBackend(_NoopBackend):
         self.calls.append(("search_documents", principal, provider, query, period_start, period_end, limit))
         return [{"document_ref": "demo-doc-1", "organization_id": principal.organization_id}]
 
-    async def upload_evidence(self, principal, document_ref, inventory_id, source_id, period_start, period_end, notes):
-        self.calls.append(("upload_evidence", principal, document_ref, inventory_id, source_id, period_start, period_end, notes))
+    async def upload_evidence(self, principal, idempotency_key, document_ref, inventory_id, source_id, period_start, period_end, notes):
+        self.calls.append(("upload_evidence", principal, idempotency_key, document_ref, inventory_id, source_id, period_start, period_end, notes))
         return {"status": "Pendiente de revisión", "organization_id": principal.organization_id}
 
-    async def create_activity(self, principal, source_id, period_start, period_end, value, unit, origin, notes):
-        self.calls.append(("create_activity", principal, source_id, period_start, period_end, value, unit, origin, notes))
+    async def create_activity(self, principal, idempotency_key, source_id, period_start, period_end, value, unit, origin, notes):
+        self.calls.append(("create_activity", principal, idempotency_key, source_id, period_start, period_end, value, unit, origin, notes))
         return {"status": "Cargado", "organization_id": principal.organization_id}
 
-    async def respond_to_request(self, principal, request_id, response, document_ref):
-        self.calls.append(("respond_to_request", principal, request_id, response, document_ref))
+    async def respond_to_request(self, principal, idempotency_key, request_id, response, document_ref):
+        self.calls.append(("respond_to_request", principal, idempotency_key, request_id, response, document_ref))
         return {"status": "En revisión", "organization_id": principal.organization_id}
 
 
@@ -160,6 +160,7 @@ def test_streamable_http_client_gets_only_sources_for_its_authenticated_organiza
         "source_id": 12,
         "period_start": "2025-01-01",
         "period_end": "2025-01-31",
+        "idempotency_key": "upload-org41-jan2025-001",
         "confirm_upload": True,
         "notes": "Fixture de prueba; no es un documento real.",
     }
@@ -257,6 +258,7 @@ def test_mcp_read_and_write_tools_execute_with_verified_tenant_context():
                         "source_id": 12,
                         "period_start": "2025-01-01",
                         "period_end": "2025-01-31",
+                        "idempotency_key": "upload-org73-jan2025-001",
                         "confirm_upload": True,
                         "notes": "Archivo sintético de prueba",
                     },
@@ -265,6 +267,7 @@ def test_mcp_read_and_write_tools_execute_with_verified_tenant_context():
                     "submit_activity",
                     {
                         "source_id": 12,
+                        "idempotency_key": "activity-org73-jan2025-001",
                         "period_start": "2025-01-01",
                         "period_end": "2025-01-31",
                         "value": 12450,
@@ -276,12 +279,13 @@ def test_mcp_read_and_write_tools_execute_with_verified_tenant_context():
                 )
                 response = await client.call_tool(
                     "respond_to_information_request",
-                    {"request_id": 9, "response": "Respuesta sintética", "confirm_reply": True, "document_ref": "demo-doc-1"},
+                    {"request_id": 9, "response": "Respuesta sintética", "confirm_reply": True, "document_ref": "demo-doc-1", "idempotency_key": "reply-org73-request9-001"},
                 )
                 invalid_period = await client.call_tool(
                     "submit_activity",
                     {
                         "source_id": 12,
+                        "idempotency_key": "activity-org73-invalid-001",
                         "period_start": "2025-02-01",
                         "period_end": "2025-01-31",
                         "value": 1,
@@ -307,9 +311,11 @@ def test_mcp_read_and_write_tools_execute_with_verified_tenant_context():
     ]
     assert all(call[1].organization_id == 73 for call in backend.calls)
     assert all(call[1].actor_id == "synthetic-customer-user" for call in backend.calls)
-    assert backend.calls[2][2] == "demo-doc-1"
-    assert backend.calls[3][5] == 12450
-    assert backend.calls[2][5] == date(2025, 1, 1)
+    assert backend.calls[2][2] == "upload-org73-jan2025-001"
+    assert backend.calls[2][3] == "demo-doc-1"
+    assert backend.calls[3][2] == "activity-org73-jan2025-001"
+    assert backend.calls[3][6] == 12450
+    assert backend.calls[2][6] == date(2025, 1, 1)
 
 
 def test_mcp_read_scope_cannot_call_write_tools():
@@ -334,6 +340,7 @@ def test_mcp_read_scope_cannot_call_write_tools():
                         "source_id": 12,
                         "period_start": "2025-01-01",
                         "period_end": "2025-01-31",
+                        "idempotency_key": "upload-org73-noscope-001",
                         "confirm_upload": True,
                     },
                 )
@@ -366,18 +373,27 @@ def test_mcp_writes_require_operation_specific_client_confirmation():
                 evidence = await client.call_tool(
                     "upload_evidence",
                     {"document_ref": "demo-doc-1", "inventory_id": 4, "source_id": 12,
+                     "idempotency_key": "upload-org73-unconfirmed-01",
                      "period_start": "2025-01-01", "period_end": "2025-01-31", "confirm_upload": False},
                 )
                 activity = await client.call_tool(
                     "submit_activity",
-                    {"source_id": 12, "period_start": "2025-01-01", "period_end": "2025-01-31",
+                    {"source_id": 12, "idempotency_key": "activity-org73-unconfirmed-01",
+                     "period_start": "2025-01-01", "period_end": "2025-01-31",
                      "value": 12450, "unit": "kWh", "origin": "Estimación sintética", "confirm_submit": False},
                 )
                 reply = await client.call_tool(
                     "respond_to_information_request",
-                    {"request_id": 9, "response": "Respuesta sintética", "confirm_reply": False},
+                    {"request_id": 9, "response": "Respuesta sintética", "confirm_reply": False,
+                     "idempotency_key": "reply-org73-unconfirmed-01"},
                 )
-                return evidence, activity, reply
+                invalid_key = await client.call_tool(
+                    "submit_activity",
+                    {"source_id": 12, "period_start": "2025-01-01", "period_end": "2025-01-31",
+                     "value": 12450, "unit": "kWh", "origin": "Estimación sintética",
+                     "confirm_submit": True, "idempotency_key": "short"},
+                )
+                return evidence, activity, reply, invalid_key
         finally:
             auth_context_var.reset(reset_token)
 
