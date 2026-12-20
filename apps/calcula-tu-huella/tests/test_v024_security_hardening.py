@@ -202,6 +202,25 @@ def test_v024_real_evidence_upload_route_rejects_file_over_application_limit():
         ) is None
 
 
+def test_v024_real_activity_import_route_rejects_file_over_application_limit():
+    payload = b"x" * (app_security.settings.max_upload_mb * 1024 * 1024 + 1)
+    with TestClient(app) as client:
+        login = client.post(
+            "/login",
+            data={"email": "cliente@calculatuhuella.local", "password": "Demo2026!"},
+            follow_redirects=False,
+        )
+        assert login.status_code == 303
+        response = client.post(
+            "/informacion/importar",
+            files={"file": ("datos.xlsx", payload, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
+            follow_redirects=False,
+        )
+
+    assert response.status_code == 400
+    assert "El archivo supera 10 MB" in response.text
+
+
 def test_v024_persistent_login_throttle_survives_instances():
     email = "seguridad@example.test"
     ip = "198.51.100.9"
