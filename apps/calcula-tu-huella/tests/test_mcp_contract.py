@@ -1,12 +1,15 @@
 import asyncio
 from datetime import date
 
+import httpx2
 import pytest
+from mcp.client.streamable_http import streamable_http_client
 from mcp import Client
 from mcp.server.auth.middleware.auth_context import auth_context_var
 from mcp.server.auth.middleware.bearer_auth import AuthenticatedUser
 from mcp.server.auth.provider import AccessToken, TokenVerifier
 from mcp.server.mcpserver.exceptions import ToolError
+from mcp.server.transport_security import TransportSecuritySettings
 
 from app.mcp_contract import (
     ACTIVITY_WRITE_SCOPE,
@@ -22,6 +25,15 @@ from app.mcp_contract import (
 class _DemoTokenVerifier(TokenVerifier):
     async def verify_token(self, token: str):
         return None
+
+
+class _ScopedTokenVerifier(TokenVerifier):
+    async def verify_token(self, token: str):
+        tokens = {
+            "read-org-41": _access_token(org=41, subject="client-41", scopes=(READ_SCOPE,)),
+            "read-org-42": _access_token(org=42, subject="client-42", scopes=(READ_SCOPE,)),
+        }
+        return tokens.get(token)
 
 
 class _NoopBackend:
@@ -93,6 +105,48 @@ def test_principal_rejects_missing_identity_tenant_or_scope():
         principal_from_access_token(_access_token(org=True), READ_SCOPE)
     with pytest.raises(ToolError, match="permiso"):
         principal_from_access_token(_access_token(scopes=(READ_SCOPE,)), EVIDENCE_WRITE_SCOPE)
+
+
+def test_streamable_http_client_gets_only_sources_for_its_authenticated_organization():
+    backend = _RecordingBackend()
+
+    async def read_for(token: str):
+        server = build_mcp_server(
+            backend,
+            token_verifier=_ScopedTokenVerifier(),
+            issuer_url="https://identity.example.test/",
+            resource_server_url="https://mcp.example.test/mcp",
+        )
+        app = server.streamable_http_app(
+            streamable_http_path="/mcp",
+            stateless_http=True,
+            transport_security=TransportSecuritySettings(
+                enable_dns_rebinding_protection=True,
+                allowed_hosts=["mcp.example.test"],
+                allowed_origins=[],
+            ),
+        )
+        async with app.router.lifespan_context(app):
+            async with httpx2.AsyncClient(
+                base_url="https://mcp.example.test",
+                transport=httpx2.ASGITransport(app=app),
+                headers={"authorization": f"Bearer {token}"},
+            ) as http_client:
+                async with Client(
+                    streamable_http_client("https://mcp.example.test/mcp", http_client=http_client)
+                ) as client:
+                    result = await client.call_tool("list_emission_sources", {})
+                    return result.structured_content
+
+    assert asyncio.run(read_for("read-org-41")) == {
+        "result": [{"source_id": 12, "organization_id": 41}]
+    }
+    assert backend.calls[-1][1] == MCPPrincipal(41, "client-41", frozenset({READ_SCOPE}))
+
+    assert asyncio.run(read_for("read-org-42")) == {
+        "result": [{"source_id": 12, "organization_id": 42}]
+    }
+    assert backend.calls[-1][1] == MCPPrincipal(42, "client-42", frozenset({READ_SCOPE}))
 
 
 def test_mcp_contract_exposes_read_and_write_tools_but_no_sensitive_decisions():
