@@ -32,6 +32,11 @@ class _ScopedTokenVerifier(TokenVerifier):
         tokens = {
             "read-org-41": _access_token(org=41, subject="client-41", scopes=(READ_SCOPE,)),
             "read-org-42": _access_token(org=42, subject="client-42", scopes=(READ_SCOPE,)),
+            "write-org-41": _access_token(
+                org=41,
+                subject="client-41",
+                scopes=(READ_SCOPE, EVIDENCE_WRITE_SCOPE),
+            ),
         }
         return tokens.get(token)
 
@@ -110,7 +115,7 @@ def test_principal_rejects_missing_identity_tenant_or_scope():
 def test_streamable_http_client_gets_only_sources_for_its_authenticated_organization():
     backend = _RecordingBackend()
 
-    async def read_for(token: str):
+    async def call_for(token: str, tool_name: str, arguments: dict):
         server = build_mcp_server(
             backend,
             token_verifier=_ScopedTokenVerifier(),
@@ -135,18 +140,48 @@ def test_streamable_http_client_gets_only_sources_for_its_authenticated_organiza
                 async with Client(
                     streamable_http_client("https://mcp.example.test/mcp", http_client=http_client)
                 ) as client:
-                    result = await client.call_tool("list_emission_sources", {})
-                    return result.structured_content
+                    return await client.call_tool(tool_name, arguments)
 
-    assert asyncio.run(read_for("read-org-41")) == {
+    org_41 = asyncio.run(call_for("read-org-41", "list_emission_sources", {}))
+    assert org_41.structured_content == {
         "result": [{"source_id": 12, "organization_id": 41}]
     }
     assert backend.calls[-1][1] == MCPPrincipal(41, "client-41", frozenset({READ_SCOPE}))
 
-    assert asyncio.run(read_for("read-org-42")) == {
+    org_42 = asyncio.run(call_for("read-org-42", "list_emission_sources", {}))
+    assert org_42.structured_content == {
         "result": [{"source_id": 12, "organization_id": 42}]
     }
     assert backend.calls[-1][1] == MCPPrincipal(42, "client-42", frozenset({READ_SCOPE}))
+
+    upload_arguments = {
+        "document_ref": "synthetic-doc-41",
+        "inventory_id": 21,
+        "source_id": 12,
+        "period_start": "2025-01-01",
+        "period_end": "2025-01-31",
+        "confirm_upload": True,
+        "notes": "Fixture de prueba; no es un documento real.",
+    }
+    upload = asyncio.run(call_for("write-org-41", "upload_evidence", upload_arguments))
+    assert upload.structured_content == {
+        "status": "Pendiente de revisión",
+        "organization_id": 41,
+    }
+    assert backend.calls[-1][0] == "upload_evidence"
+    assert backend.calls[-1][1] == MCPPrincipal(
+        41, "client-41", frozenset({READ_SCOPE, EVIDENCE_WRITE_SCOPE})
+    )
+    calls_after_upload = len(backend.calls)
+
+    read_only_upload = asyncio.run(call_for("read-org-42", "upload_evidence", upload_arguments))
+    assert read_only_upload.is_error is True
+    assert len(backend.calls) == calls_after_upload
+
+    unconfirmed_arguments = {**upload_arguments, "confirm_upload": False}
+    unconfirmed_upload = asyncio.run(call_for("write-org-41", "upload_evidence", unconfirmed_arguments))
+    assert unconfirmed_upload.is_error is True
+    assert len(backend.calls) == calls_after_upload
 
 
 def test_mcp_contract_exposes_read_and_write_tools_but_no_sensitive_decisions():
