@@ -4,7 +4,9 @@ from io import BytesIO
 from pathlib import Path
 import zipfile
 
+import httpx2
 import pytest
+from fastapi import FastAPI, File, UploadFile
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
@@ -139,6 +141,41 @@ def test_v024_csrf_rejects_chunked_oversized_form_and_replays_allowed_body(monke
         {"type": "http.request", "body": b"x" * limit, "more_body": False},
     ]))
     assert valid == ([204], [b"x" * limit])
+
+
+def test_v024_csrf_enforces_limit_on_real_multipart_upload_route(monkeypatch):
+    monkeypatch.setattr(
+        app_security,
+        "settings",
+        replace(app_security.settings, csrf_enabled=True, max_upload_mb=0),
+    )
+    token = "m" * 32
+    upload_app = FastAPI()
+    upload_app.add_middleware(app_security.CSRFMiddleware)
+
+    @upload_app.post("/upload")
+    async def receive_upload(file: UploadFile = File(...)):
+        payload = await file.read()
+        return {"size": len(payload)}
+
+    async def submit(payload: bytes):
+        async with httpx2.AsyncClient(
+            base_url="http://upload.test",
+            transport=httpx2.ASGITransport(app=upload_app, client=("198.51.100.12", 443)),
+            headers={"cookie": f"cth_csrf={token}", "x-csrf-token": token},
+        ) as client:
+            return await client.post(
+                "/upload",
+                files={"file": ("evidence.csv", payload, "text/csv")},
+            )
+
+    accepted = asyncio.run(submit(b"a" * 100_000))
+    assert accepted.status_code == 200
+    assert accepted.json() == {"size": 100_000}
+
+    rejected = asyncio.run(submit(b"a" * (app_security.CSRF_FORM_OVERHEAD_BYTES + 1)))
+    assert rejected.status_code == 413
+    assert "tamaño máximo" in rejected.text
 
 
 def test_v024_persistent_login_throttle_survives_instances():
