@@ -28,6 +28,7 @@ SAFE_METHODS = {"GET", "HEAD", "OPTIONS", "TRACE"}
 CSRF_COOKIE = "cth_csrf"
 CSRF_FIELD = "_csrf_token"
 CSRF_HEADER = "x-csrf-token"
+CSRF_FORM_OVERHEAD_BYTES = 128 * 1024
 REQUEST_ID_PATTERN = re.compile(r"^[A-Za-z0-9._-]{8,80}$")
 _request_id_var: contextvars.ContextVar[str] = contextvars.ContextVar("cth_request_id", default="")
 _log_lock = threading.Lock()
@@ -131,13 +132,54 @@ class CSRFMiddleware:
         body = b""
         replayed = False
         if method not in SAFE_METHODS and not path.startswith("/api/") and client_ip != "testclient":
+            max_body_bytes = max(0, settings.max_upload_mb) * 1024 * 1024 + CSRF_FORM_OVERHEAD_BYTES
+            raw_content_length = headers.get("content-length", "")
+            if raw_content_length:
+                try:
+                    content_length = int(raw_content_length)
+                except ValueError:
+                    response = Response(
+                        "Solicitud rechazada: longitud de contenido inválida.",
+                        status_code=400,
+                        media_type="text/plain; charset=utf-8",
+                    )
+                    await response(scope, receive, send)
+                    return
+                if content_length < 0:
+                    response = Response(
+                        "Solicitud rechazada: longitud de contenido inválida.",
+                        status_code=400,
+                        media_type="text/plain; charset=utf-8",
+                    )
+                    await response(scope, receive, send)
+                    return
+                if content_length > max_body_bytes:
+                    response = Response(
+                        "Solicitud rechazada: el formulario supera el tamaño máximo permitido.",
+                        status_code=413,
+                        media_type="text/plain; charset=utf-8",
+                    )
+                    await response(scope, receive, send)
+                    return
+
             chunks: list[bytes] = []
+            body_size = 0
             more = True
             while more:
                 message = await receive()
                 if message.get("type") != "http.request":
                     continue
-                chunks.append(message.get("body", b""))
+                chunk = message.get("body", b"")
+                body_size += len(chunk)
+                if body_size > max_body_bytes:
+                    response = Response(
+                        "Solicitud rechazada: el formulario supera el tamaño máximo permitido.",
+                        status_code=413,
+                        media_type="text/plain; charset=utf-8",
+                    )
+                    await response(scope, receive, send)
+                    return
+                chunks.append(chunk)
                 more = bool(message.get("more_body"))
             body = b"".join(chunks)
             supplied = headers.get(CSRF_HEADER, "") or _csrf_form_value(headers.get("content-type", ""), body)

@@ -1,3 +1,4 @@
+import asyncio
 from dataclasses import replace
 from io import BytesIO
 from pathlib import Path
@@ -41,6 +42,103 @@ def test_v024_csrf_cookie_is_issued(monkeypatch):
         assert response.status_code == 200
         assert client.cookies.get("cth_csrf")
         assert "_csrf_token" in response.text or "app.js" in response.text
+
+
+def test_v024_csrf_rejects_declared_oversized_form_before_reading_body(monkeypatch):
+    monkeypatch.setattr(
+        app_security,
+        "settings",
+        replace(app_security.settings, csrf_enabled=True, max_upload_mb=0),
+    )
+    token = "c" * 32
+    downstream_called = False
+    receive_called = False
+    statuses = []
+
+    async def downstream(scope, receive, send):
+        nonlocal downstream_called
+        downstream_called = True
+
+    async def receive():
+        nonlocal receive_called
+        receive_called = True
+        return {"type": "http.request", "body": b"", "more_body": False}
+
+    async def send(message):
+        if message.get("type") == "http.response.start":
+            statuses.append(message["status"])
+
+    scope = {
+        "type": "http",
+        "method": "POST",
+        "path": "/informacion",
+        "headers": [
+            (b"content-type", b"application/x-www-form-urlencoded"),
+            (b"cookie", f"cth_csrf={token}".encode()),
+            (b"x-csrf-token", token.encode()),
+            (b"content-length", b"131073"),
+        ],
+        "client": ("198.51.100.10", 443),
+    }
+
+    asyncio.run(app_security.CSRFMiddleware(downstream)(scope, receive, send))
+
+    assert statuses == [413]
+    assert receive_called is False
+    assert downstream_called is False
+
+
+def test_v024_csrf_rejects_chunked_oversized_form_and_replays_allowed_body(monkeypatch):
+    monkeypatch.setattr(
+        app_security,
+        "settings",
+        replace(app_security.settings, csrf_enabled=True, max_upload_mb=0),
+    )
+    token = "c" * 32
+
+    async def run_request(chunks):
+        downstream_bodies = []
+        statuses = []
+        iterator = iter(chunks)
+
+        async def downstream(scope, receive, send):
+            message = await receive()
+            downstream_bodies.append(message["body"])
+            await send({"type": "http.response.start", "status": 204, "headers": []})
+            await send({"type": "http.response.body", "body": b""})
+
+        async def receive():
+            return next(iterator)
+
+        async def send(message):
+            if message.get("type") == "http.response.start":
+                statuses.append(message["status"])
+
+        scope = {
+            "type": "http",
+            "method": "POST",
+            "path": "/informacion",
+            "headers": [
+                (b"content-type", b"application/x-www-form-urlencoded"),
+                (b"cookie", f"cth_csrf={token}".encode()),
+                (b"x-csrf-token", token.encode()),
+            ],
+            "client": ("198.51.100.10", 443),
+        }
+        await app_security.CSRFMiddleware(downstream)(scope, receive, send)
+        return statuses, downstream_bodies
+
+    limit = app_security.CSRF_FORM_OVERHEAD_BYTES
+    too_large = asyncio.run(run_request([
+        {"type": "http.request", "body": b"x" * limit, "more_body": True},
+        {"type": "http.request", "body": b"x", "more_body": False},
+    ]))
+    assert too_large == ([413], [])
+
+    valid = asyncio.run(run_request([
+        {"type": "http.request", "body": b"x" * limit, "more_body": False},
+    ]))
+    assert valid == ([204], [b"x" * limit])
 
 
 def test_v024_persistent_login_throttle_survives_instances():
