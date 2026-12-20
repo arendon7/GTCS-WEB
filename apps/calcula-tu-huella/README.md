@@ -66,3 +66,11 @@ cd CALCULAHUELLA
 ```
 
 Consulta `docs/DESARROLLO_LOCAL.md` para Docker, pruebas y persistencia.
+
+## Demo sintética aislada de Horizonte Claro
+
+Para reproducir el recorrido del Centro Médico sin importar la base local compartida, sigue [`docs/DEMO_HORIZONTE_CLARO_SINTETICO.md`](docs/DEMO_HORIZONTE_CLARO_SINTETICO.md). La semilla requiere una instancia local nueva, rechaza otras organizaciones, genera evidencia CSV de demostración y no crea factores ni cálculos de emisiones.
+
+## Solicitudes y controles metodológicos
+
+Las reglas de cierre, cierre administrativo con pendientes, reapertura y justificación de controles «No aplica» se documentan en [`docs/126_SOLICITUDES_Y_CIERRES.md`](docs/126_SOLICITUDES_Y_CIERRES.md). El ciclo de supuestos, revisión independiente e invalidación selectiva se describe en [`docs/GUIA_SUPUESTOS_Y_MEJORA_V1.md`](docs/GUIA_SUPUESTOS_Y_MEJORA_V1.md).
