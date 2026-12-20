@@ -145,6 +145,16 @@ class MCPIdempotencyStore(Protocol):
         operation: Callable[[], Awaitable[dict[str, object]]],
     ) -> dict[str, object]: ...
 
+
+class MCPPrincipalAuthorizer(Protocol):
+    """Re-check live Back 2 Green membership and role on every tool call."""
+
+    def assert_allowed(
+        self,
+        principal: MCPPrincipal,
+        allowed_capabilities: frozenset[str],
+    ) -> None: ...
+
 def build_mcp_server(
     backend: MCPToolBackend,
     *,
@@ -152,6 +162,7 @@ def build_mcp_server(
     issuer_url: str,
     resource_server_url: str,
     idempotency_store: MCPIdempotencyStore | None = None,
+    principal_authorizer: MCPPrincipalAuthorizer | None = None,
 ) -> MCPServer:
     """Build the scoped tool contract; callers own secure ASGI mounting."""
 
@@ -175,10 +186,20 @@ def build_mcp_server(
             raise ToolError("Las escrituras MCP no están habilitadas: falta persistencia de idempotencia.")
         return idempotency_store
 
+    def _authorize(principal: MCPPrincipal, allowed_capabilities: frozenset[str]) -> None:
+        if principal_authorizer is None:
+            raise ToolError("El MCP no está habilitado: falta verificar la membresía y el rol del usuario.")
+        principal_authorizer.assert_allowed(principal, allowed_capabilities)
+
+    read_capabilities = frozenset({"provide_data", "manage_sources", "review", "view_methodology"})
+    write_capabilities = frozenset({"provide_data", "manage_sources"})
+
     @server.tool()
     async def list_emission_sources() -> list[dict[str, object]]:
         """List sources visible to the authenticated organization."""
-        return await backend.list_sources(_principal(READ_SCOPE))
+        principal = _principal(READ_SCOPE)
+        _authorize(principal, read_capabilities)
+        return await backend.list_sources(principal)
 
     @server.tool()
     async def search_enterprise_documents(
@@ -190,6 +211,7 @@ def build_mcp_server(
     ) -> list[dict[str, object]]:
         """Find document metadata in an already authorized M365 connection."""
         principal = _principal(READ_SCOPE)
+        _authorize(principal, read_capabilities)
         return await backend.search_documents(
             principal, provider, query, period_start, period_end, limit
         )
@@ -207,6 +229,7 @@ def build_mcp_server(
     ) -> dict[str, object]:
         """Copy a selected provider document after the client confirms this upload."""
         principal = _principal(EVIDENCE_WRITE_SCOPE)
+        _authorize(principal, write_capabilities)
         if not confirm_upload:
             raise ToolError("Confirma esta carga concreta en el cliente antes de continuar.")
         if period_end < period_start:
@@ -243,6 +266,7 @@ def build_mcp_server(
     ) -> dict[str, object]:
         """Create activity only after client confirmation; never approve or calculate it."""
         principal = _principal(ACTIVITY_WRITE_SCOPE)
+        _authorize(principal, write_capabilities)
         if not confirm_submit:
             raise ToolError("Confirma este registro concreto en el cliente antes de enviarlo.")
         if period_end < period_start:
@@ -276,6 +300,7 @@ def build_mcp_server(
     ) -> dict[str, object]:
         """Send one confirmed response; the review team retains closure authority."""
         principal = _principal(REQUEST_RESPONSE_SCOPE)
+        _authorize(principal, write_capabilities)
         if not confirm_reply:
             raise ToolError("Confirma esta respuesta concreta en el cliente antes de enviarla.")
         return await _write_store().execute(

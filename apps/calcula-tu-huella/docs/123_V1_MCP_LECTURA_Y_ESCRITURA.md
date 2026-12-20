@@ -25,7 +25,7 @@ Cada empresa podrá conectar sistemas que autorice para consultar información, 
 
 ## Controles y aceptación
 
-1. Toda llamada se autentica y autoriza por organización, usuario, herramienta y operación. El token verificado debe enlazar el actor externo con un usuario activo de Back 2 Green y una membresía activa en la organización; los identificadores de otra empresa no permiten leer ni modificar sus recursos.
+1. Toda llamada se autentica y autoriza por organización, usuario, herramienta y operación. El token verificado debe enlazar el actor externo con un usuario activo de Back 2 Green y una membresía activa en la organización; los identificadores de otra empresa no permiten leer ni modificar sus recursos. La candidata añade un autorizador SQLAlchemy que vuelve a comprobar usuario, membresía y capacidad del rol en cada llamada. El servidor falla cerrado si no se inyecta.
 2. Cada escritura deja actor, organización, herramienta, recurso, momento, resultado y referencia al origen en la auditoría. Las operaciones de carga y creación reciben una clave de idempotencia; el backend debe guardarla con ámbito de empresa, actor y herramienta, y devolver el resultado previo o un conflicto ante un reintento incompatible.
 3. Los archivos se validan por tipo, tamaño, malware y asociación; la carga queda en estado de revisión y nunca aprueba automáticamente el soporte ni la actividad.
 4. Las credenciales de conectores se revocan y rotan sin exponer secretos al modelo, a logs ni a respuestas de herramientas. El cliente puede desconectar un sistema y consultar el historial de acceso.
@@ -58,7 +58,8 @@ La integración actual puede seguir coexistiendo con MCP durante la transición.
 - La migración candidata `20261219_0035` crea el registro de idempotencia con unicidad multiempresa y conserva el historial en downgrade.
 - La migración se aplicó en una SQLite temporal y aislada desde la base vacía hasta `20261219_0035`.
 - Se agregaron pruebas de replay entre instancias del almacén, rechazo de contenido cambiado, aislamiento por actor, bloqueo de escrituras sin almacén y reconciliación explícita después de un resultado incierto.
-- En la última candidata, las pruebas focales de MCP pasaron **13 pruebas**; la suite completa de `apps/calcula-tu-huella` pasó **292 pruebas en 209.23 s**, con una advertencia deprecada existente de Starlette/AnyIO. `git diff --check` también pasó.
+- Se añadió autorización SQLAlchemy de usuario/membresía/rol por llamada y pruebas para membresía revocada, usuario inactivo, tenant cruzado, capacidad insuficiente y fallo cerrado sin autorizador.
+- En la última candidata, las pruebas focales de MCP pasaron **15 pruebas**; la suite completa de `apps/calcula-tu-huella` pasó **294 pruebas en 227.97 s**, con una advertencia deprecada existente de Starlette/AnyIO. `git diff --check` también pasó.
 - No está montado un servidor MCP en la aplicación web, no existe todavía una implementación que conecte este almacén con las mutaciones persistentes de la app y no se hicieron llamadas a Microsoft 365. Por tanto, este corte sigue siendo infraestructura local verificable, no una integración comercial habilitada.
 - La migración depende de `20261218_0034`, que a su vez depende de `20261217_0033`; la colisión conocida de esa `0033` con el trabajo de ROE/RUA debe reconciliarse antes de integrar ambas ramas o publicar la cadena.
 
