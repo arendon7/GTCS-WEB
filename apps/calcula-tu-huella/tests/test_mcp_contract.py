@@ -101,6 +101,12 @@ class _TestIdempotencyStore:
         return result
 
 
+class _TestPrincipalAuthorizer:
+    def assert_allowed(self, principal, allowed_capabilities):
+        assert principal.organization_id > 0
+        assert allowed_capabilities
+
+
 def _access_token(*, org=41, subject="client-user-7", scopes=(READ_SCOPE,)):
     return AccessToken(
         token="synthetic-access-token",
@@ -144,6 +150,7 @@ def test_streamable_http_client_gets_only_sources_for_its_authenticated_organiza
             issuer_url="https://identity.example.test/",
             resource_server_url="https://mcp.example.test/mcp",
             idempotency_store=_TestIdempotencyStore(),
+            principal_authorizer=_TestPrincipalAuthorizer(),
         )
         app = server.streamable_http_app(
             streamable_http_path="/mcp",
@@ -258,6 +265,7 @@ def test_mcp_read_and_write_tools_execute_with_verified_tenant_context():
         issuer_url="https://identity.example.test/",
         resource_server_url="https://mcp.example.test/mcp",
         idempotency_store=_TestIdempotencyStore(),
+        principal_authorizer=_TestPrincipalAuthorizer(),
     )
     token = _access_token(
         org=73,
@@ -350,6 +358,7 @@ def test_mcp_read_scope_cannot_call_write_tools():
         token_verifier=_DemoTokenVerifier(),
         issuer_url="https://identity.example.test/",
         resource_server_url="https://mcp.example.test/mcp",
+        principal_authorizer=_TestPrincipalAuthorizer(),
     )
     token = _access_token(org=73, scopes=(READ_SCOPE,))
 
@@ -385,6 +394,7 @@ def test_mcp_write_fails_closed_when_persistent_idempotency_is_not_configured():
         token_verifier=_DemoTokenVerifier(),
         issuer_url="https://identity.example.test/",
         resource_server_url="https://mcp.example.test/mcp",
+        principal_authorizer=_TestPrincipalAuthorizer(),
     )
     token = _access_token(org=73, scopes=(READ_SCOPE, ACTIVITY_WRITE_SCOPE))
 
@@ -414,6 +424,30 @@ def test_mcp_write_fails_closed_when_persistent_idempotency_is_not_configured():
     assert backend.calls == []
 
 
+def test_mcp_read_fails_closed_when_live_membership_authorizer_is_not_configured():
+    backend = _RecordingBackend()
+    server = build_mcp_server(
+        backend,
+        token_verifier=_DemoTokenVerifier(),
+        issuer_url="https://identity.example.test/",
+        resource_server_url="https://mcp.example.test/mcp",
+    )
+    token = _access_token(org=73, scopes=(READ_SCOPE,))
+
+    async def read_without_authorizer():
+        reset_token = auth_context_var.set(AuthenticatedUser(token))
+        try:
+            async with Client(server) as client:
+                return await client.call_tool("list_emission_sources")
+        finally:
+            auth_context_var.reset(reset_token)
+
+    result = asyncio.run(read_without_authorizer())
+
+    assert result.is_error
+    assert backend.calls == []
+
+
 def test_mcp_writes_require_operation_specific_client_confirmation():
     backend = _RecordingBackend()
     server = build_mcp_server(
@@ -421,6 +455,7 @@ def test_mcp_writes_require_operation_specific_client_confirmation():
         token_verifier=_DemoTokenVerifier(),
         issuer_url="https://identity.example.test/",
         resource_server_url="https://mcp.example.test/mcp",
+        principal_authorizer=_TestPrincipalAuthorizer(),
     )
     token = _access_token(
         org=73,

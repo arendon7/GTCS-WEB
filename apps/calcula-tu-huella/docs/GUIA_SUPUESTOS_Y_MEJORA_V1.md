@@ -79,6 +79,6 @@ En esta candidata, las pruebas focales de supuestos, permisos, invalidación sel
 
 ### Revalidación de infraestructura MCP · candidata local
 
-- La suite completa más reciente pasó **292 pruebas en 209.23 s**; incluye el almacén persistente de idempotencia, el rechazo de reintentos concurrentes y el ajuste de conteos de arquitectura. Solo quedó la advertencia existente de Starlette/AnyIO.
-- Las **13 pruebas focales MCP** también pasaron. La migración `20261219_0035` aplicó desde base vacía en SQLite aislada.
+- La suite completa más reciente pasó **294 pruebas en 227.97 s**; incluye el almacén persistente de idempotencia, el rechazo de reintentos concurrentes, autorización de membresía/rol por llamada y los conteos de arquitectura actualizados. Solo quedó la advertencia existente de Starlette/AnyIO.
+- Las **15 pruebas focales MCP** también pasaron. La migración `20261219_0035` aplicó desde base vacía en SQLite aislada.
 - Sigue pendiente la verificación PostgreSQL, el backend de dominio con deduplicación transaccional, la integración OAuth y una conexión real de aceptación desde Codex y Claude Code. El cambio está en candidata local, no integrado en `main`; el porcentaje V1.0 no se actualiza.
