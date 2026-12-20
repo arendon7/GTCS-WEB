@@ -221,6 +221,49 @@ def test_v024_real_activity_import_route_rejects_file_over_application_limit():
     assert "El archivo supera 10 MB" in response.text
 
 
+def test_v024_app_csrf_middleware_bounds_real_evidence_upload_for_non_test_client(monkeypatch):
+    monkeypatch.setattr(
+        app_security,
+        "settings",
+        replace(app_security.settings, csrf_enabled=True, max_upload_mb=10),
+    )
+    with TestClient(app) as browser:
+        browser.get("/login")
+        login = browser.post(
+            "/login",
+            data={"email": "cliente@calculatuhuella.local", "password": "Demo2026!"},
+            follow_redirects=False,
+        )
+        assert login.status_code == 303
+        csrf_token = browser.cookies.get("cth_csrf")
+        session_cookie = browser.cookies.get("session")
+        assert csrf_token and session_cookie
+
+    async def submit(payload: bytes):
+        async with httpx2.AsyncClient(
+            base_url="http://testserver",
+            transport=httpx2.ASGITransport(app=app, client=("198.51.100.20", 443)),
+            cookies={"cth_csrf": csrf_token, "session": session_cookie},
+            headers={"x-csrf-token": csrf_token},
+        ) as client:
+            return await client.post(
+                "/informacion/evidencias/nueva",
+                data={"document_type": "Registro operativo", "period_label": "2025-01"},
+                files={"file": ("evidencia_csrf.csv", payload, "text/csv")},
+                follow_redirects=False,
+            )
+
+    application_oversized = asyncio.run(
+        submit(b"x" * (10 * 1024 * 1024 + 1))
+    )
+    assert application_oversized.status_code == 303
+    middleware_oversized = asyncio.run(
+        submit(b"x" * (10 * 1024 * 1024 + app_security.CSRF_FORM_OVERHEAD_BYTES + 1))
+    )
+    assert middleware_oversized.status_code == 413
+    assert "formulario supera el tamaño máximo" in middleware_oversized.text
+
+
 def test_v024_persistent_login_throttle_survives_instances():
     email = "seguridad@example.test"
     ip = "198.51.100.9"
