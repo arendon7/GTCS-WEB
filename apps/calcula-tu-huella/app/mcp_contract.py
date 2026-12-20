@@ -120,6 +120,7 @@ class MCPToolBackend(Protocol):
         value: float,
         unit: str,
         origin: str,
+        evidence_id: int | None,
         notes: str,
     ) -> dict[str, object]: ...
 
@@ -129,7 +130,7 @@ class MCPToolBackend(Protocol):
         idempotency_key: str,
         request_id: int,
         response: str,
-        document_ref: str,
+        evidence_id: int | None,
     ) -> dict[str, object]: ...
 
 
@@ -294,6 +295,7 @@ def build_mcp_server(
         unit: Annotated[str, Field(min_length=1, max_length=40)],
         origin: Annotated[str, Field(min_length=1, max_length=80)],
         confirm_submit: bool,
+        evidence_id: Annotated[int, Field(gt=0)] | None = None,
         notes: Annotated[str, Field(max_length=2000)] = "",
     ) -> dict[str, object]:
         """Create activity only after client confirmation; never approve or calculate it."""
@@ -305,7 +307,7 @@ def build_mcp_server(
             raise ToolError("El periodo final no puede preceder al inicial.")
         return await _audited(principal, "submit_activity", {
             "source_id": source_id, "period_start": period_start.isoformat(), "period_end": period_end.isoformat(),
-            "value": value, "unit": unit, "origin": origin, "notes": notes,
+            "value": value, "unit": unit, "origin": origin, "evidence_id": evidence_id, "notes": notes,
         }, lambda: _write_store().execute(
             principal,
             "submit_activity",
@@ -321,7 +323,7 @@ def build_mcp_server(
             },
             lambda: backend.create_activity(
                 principal, idempotency_key, source_id, period_start, period_end,
-                value, unit, origin, notes,
+                value, unit, origin, evidence_id, notes,
             ),
         ), idempotency_key=idempotency_key)
 
@@ -331,7 +333,7 @@ def build_mcp_server(
         request_id: Annotated[int, Field(gt=0)],
         response: Annotated[str, Field(min_length=1, max_length=5000)],
         confirm_reply: bool,
-        document_ref: Annotated[str, Field(max_length=200)] = "",
+        evidence_id: Annotated[int, Field(gt=0)] | None = None,
     ) -> dict[str, object]:
         """Send one confirmed response; the review team retains closure authority."""
         principal = _principal(REQUEST_RESPONSE_SCOPE)
@@ -339,7 +341,7 @@ def build_mcp_server(
         if not confirm_reply:
             raise ToolError("Confirma esta respuesta concreta en el cliente antes de enviarla.")
         return await _audited(principal, "respond_to_information_request", {
-            "request_id": request_id, "response": response, "document_ref": document_ref,
+            "request_id": request_id, "response": response, "evidence_id": evidence_id,
         }, lambda: _write_store().execute(
             principal,
             "respond_to_information_request",
@@ -347,10 +349,10 @@ def build_mcp_server(
             {
                 "request_id": request_id,
                 "response": response,
-                "document_ref": document_ref,
+                "evidence_id": evidence_id,
             },
             lambda: backend.respond_to_request(
-                principal, idempotency_key, request_id, response, document_ref,
+                principal, idempotency_key, request_id, response, evidence_id,
             ),
         ), idempotency_key=idempotency_key)
 

@@ -18,7 +18,7 @@
   <article class="mini-card"><small>REGISTROS</small><strong>{{ records|length }}</strong><p>Datos de actividad</p></article>
   <article class="mini-card"><small>EVIDENCIAS</small><strong>{{ documents|length }}</strong><p>Archivos protegidos</p></article>
   <article class="mini-card"><small>CALIDAD A–B</small><strong>{{ quality_counts.A + quality_counts.B }}</strong><p>Datos confiables</p></article>
-  <article class="mini-card"><small>SOLICITUDES ABIERTAS</small><strong>{{ requests|rejectattr('status','equalto','Completado')|list|length }}</strong><p>Requieren gestión</p></article>
+  <article class="mini-card"><small>SOLICITUDES ABIERTAS</small><strong>{{ requests|rejectattr('status','in',['Completado','Cerrada con pendientes'])|list|length }}</strong><p>Requieren gestión</p></article>
 </div>
 
 {% if not records %}
@@ -37,7 +37,8 @@
     <section class="card">
       <div class="card-head"><div><small>TRAZABILIDAD OPERATIVA</small><h3>Últimos registros</h3></div><span class="counter">{{ records|length }}</span></div>
       {% if records %}
-      <div class="responsive-table"><table>
+      <p class="table-scroll-hint">Desplaza la tabla horizontalmente para consultar Estado y Soporte.</p>
+      <div class="responsive-table activity-records-scroll" role="region" aria-label="Registros de actividad; desplaza horizontalmente para ver todas las columnas" tabindex="0"><table class="activity-records-table">
         <thead><tr><th>Fuente y sede</th><th>Periodo</th><th>Dato</th><th>Origen</th><th>Calidad</th><th>Incertidumbre</th><th>Estado</th><th>Soporte</th></tr></thead>
         <tbody>{% for item in records %}
           <tr>
@@ -85,10 +86,23 @@
       <div class="request-list">{% for item in requests %}
         <article>
           <div class="request-status {{ item.status|lower|replace(' ','-') }}"></div>
-          <div><h3>{{ item.title }}</h3><p>{{ item.instructions }}</p><small>Fuente: {{ item.source_name or 'General' }} · Responsable: {{ item.requested_to }} · Vence {{ item.due_date.strftime('%d/%m/%Y') }}</small></div>
-          <form method="post" action="/informacion/solicitudes/{{ item.id }}/estado" class="compact-status-form">
-            <select name="status" aria-label="Estado de {{ item.title }}">{% for state in ['Pendiente','En preparación','Cargado','En revisión','Completado','Devuelto'] %}<option {% if item.status == state %}selected{% endif %}>{{ state }}</option>{% endfor %}</select>
-            <button class="tiny-button">Guardar</button>
+          <div><h3>{{ item.title }}</h3><p>{{ item.instructions }}</p><small>Fuente: {{ item.source_name or 'General' }} · Responsable: {{ item.requested_to }} · Vence {{ item.due_date.strftime('%d/%m/%Y') }}</small>
+            {% for reply in item.responses %}<div class="callout"><strong>Respuesta recibida · {{ reply.created_at.strftime('%d/%m/%Y %H:%M') }}</strong><p>{{ reply.response }}</p>{% if reply.evidence %}<small>Evidencia: {{ reply.evidence.name }}</small>{% endif %}<small>Actor: {{ reply.actor_id }}</small></div>{% endfor %}
+          </div>
+          <form method="post" action="/informacion/solicitudes/{{ item.id }}/estado" class="compact-status-form request-status-form">
+            {% set request_is_closed = item.status in ['Completado', 'Cerrada con pendientes'] %}
+            {% if request_is_closed and not user.can_manage_sources %}
+              <select aria-label="Estado de {{ item.title }}" disabled><option selected>{{ item.status }}</option></select>
+              <small>Solo Administración o Consultoría puede reabrir esta solicitud.</small>
+            {% else %}
+              <select name="status" aria-label="Estado de {{ item.title }}">
+                {% for state in ['Pendiente','En preparación','Cargado','En revisión','Devuelto'] %}<option value="{{ state }}" {% if item.status == state %}selected{% endif %}>{{ state }}</option>{% endfor %}
+                {% if user.can_manage_sources %}<option value="Completado" {% if item.status == 'Completado' %}selected{% endif %}>Completado</option>{% endif %}
+                {% if user.role == 'Administrador' %}<option value="Cerrada con pendientes" {% if item.status == 'Cerrada con pendientes' %}selected{% endif %}>Cerrada con pendientes</option>{% elif item.status == 'Cerrada con pendientes' %}<option selected disabled>Cerrada con pendientes</option>{% endif %}
+              </select>
+              {% if user.can_manage_sources and (user.role == 'Administrador' or request_is_closed) %}<input name="reason" aria-label="Motivo opcional; obligatorio para cerrar con pendientes o reabrir" maxlength="1000" placeholder="Motivo si cierra con pendientes o reabre">{% endif %}
+              <button class="tiny-button">Guardar</button>
+            {% endif %}
           </form>
         </article>
       {% else %}<div class="inline-empty"><strong>Sin solicitudes abiertas</strong></div>{% endfor %}</div>

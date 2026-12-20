@@ -52,10 +52,10 @@ class _NoopBackend:
     async def upload_evidence(self, principal, idempotency_key, document_ref, inventory_id, source_id, period_start, period_end, notes):
         return {"status": "queued", "organization_id": principal.organization_id}
 
-    async def create_activity(self, principal, idempotency_key, source_id, period_start, period_end, value, unit, origin, notes):
+    async def create_activity(self, principal, idempotency_key, source_id, period_start, period_end, value, unit, origin, evidence_id, notes):
         return {"status": "Cargado", "organization_id": principal.organization_id}
 
-    async def respond_to_request(self, principal, idempotency_key, request_id, response, document_ref):
+    async def respond_to_request(self, principal, idempotency_key, request_id, response, evidence_id):
         return {"status": "En revisión", "organization_id": principal.organization_id}
 
 
@@ -75,12 +75,12 @@ class _RecordingBackend(_NoopBackend):
         self.calls.append(("upload_evidence", principal, idempotency_key, document_ref, inventory_id, source_id, period_start, period_end, notes))
         return {"status": "Pendiente de revisión", "organization_id": principal.organization_id}
 
-    async def create_activity(self, principal, idempotency_key, source_id, period_start, period_end, value, unit, origin, notes):
-        self.calls.append(("create_activity", principal, idempotency_key, source_id, period_start, period_end, value, unit, origin, notes))
+    async def create_activity(self, principal, idempotency_key, source_id, period_start, period_end, value, unit, origin, evidence_id, notes):
+        self.calls.append(("create_activity", principal, idempotency_key, source_id, period_start, period_end, value, unit, origin, evidence_id, notes))
         return {"status": "Cargado", "organization_id": principal.organization_id}
 
-    async def respond_to_request(self, principal, idempotency_key, request_id, response, document_ref):
-        self.calls.append(("respond_to_request", principal, idempotency_key, request_id, response, document_ref))
+    async def respond_to_request(self, principal, idempotency_key, request_id, response, evidence_id):
+        self.calls.append(("respond_to_request", principal, idempotency_key, request_id, response, evidence_id))
         return {"status": "En revisión", "organization_id": principal.organization_id}
 
 
@@ -318,7 +318,7 @@ def test_mcp_read_and_write_tools_execute_with_verified_tenant_context():
                 )
                 response = await client.call_tool(
                     "respond_to_information_request",
-                    {"request_id": 9, "response": "Respuesta sintética", "confirm_reply": True, "document_ref": "demo-doc-1", "idempotency_key": "reply-org73-request9-001"},
+                    {"request_id": 9, "response": "Respuesta sintética", "confirm_reply": True, "evidence_id": 12, "idempotency_key": "reply-org73-request9-001"},
                 )
                 invalid_period = await client.call_tool(
                     "submit_activity",

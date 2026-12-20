@@ -42,10 +42,10 @@ def test_v037_health_and_persistence_summary():
     assert summary["architecture_split_ok"] is True
     assert summary["persistence"]["split_ok"] is True
     assert summary["persistence"]["database_lines"] < 2200
-    assert summary["persistence"]["model_module_count"] == 10
-    assert summary["persistence"]["model_class_count"] == 111
+    assert summary["persistence"]["model_module_count"] == 11
+    assert summary["persistence"]["model_class_count"] == 113
     assert summary["persistence"]["repository_count"] == 5
-    assert summary["persistence"]["service_count"] == 5
+    assert summary["persistence"]["service_count"] == 6
 
 
 def test_v037_database_is_compatibility_facade_without_orm_classes():
@@ -56,14 +56,14 @@ def test_v037_database_is_compatibility_facade_without_orm_classes():
     assert class_names == []
     assert Organization is DomainOrganization
     assert Inventory is DomainInventory
-    assert len(Base.metadata.tables) == 111
+    assert len(Base.metadata.tables) == 113
 
 
 def test_v037_model_modules_are_complete_and_importable():
     project_dir = Path(__file__).resolve().parents[1]
     persistence = persistence_architecture_summary(project_dir)
     assert persistence["split_ok"] is True
-    assert sum(item["class_count"] for item in persistence["model_modules"]) == 111
+    assert sum(item["class_count"] for item in persistence["model_modules"]) == 113
     assert all(item["exists"] and item["class_count"] > 0 for item in persistence["model_modules"])
 
 

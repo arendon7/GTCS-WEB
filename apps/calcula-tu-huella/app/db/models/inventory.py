@@ -161,6 +161,25 @@ class DataRequest(Base):
 
     inventory: Mapped[Inventory] = relationship(back_populates="requests")
     source: Mapped[EmissionSource | None] = relationship(back_populates="requests")
+    responses: Mapped[list["DataRequestResponse"]] = relationship(back_populates="request", cascade="all, delete-orphan")
+
+
+class DataRequestResponse(Base):
+    """Append-only response submitted to a client information request."""
+
+    __tablename__ = "data_request_responses"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    organization_id: Mapped[int] = mapped_column(ForeignKey("organizations.id"), index=True)
+    request_id: Mapped[int] = mapped_column(ForeignKey("data_requests.id"), index=True)
+    evidence_id: Mapped[int | None] = mapped_column(ForeignKey("evidence_documents.id"), nullable=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("app_users.id"), index=True)
+    actor_id: Mapped[str] = mapped_column(String(255))
+    response: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(UTC), index=True)
+
+    request: Mapped[DataRequest] = relationship(back_populates="responses")
+    evidence: Mapped[EvidenceDocument | None] = relationship()
 
 class ReviewObservation(Base):
     __tablename__ = "review_observations"
