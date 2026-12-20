@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import UTC, date, datetime
 from io import BytesIO
 import zipfile
 
@@ -10,6 +10,8 @@ from sqlalchemy import delete, func, select
 from app.calculations import convert_value, recalculate_source
 from app.database import (
     ActivityData,
+    DataRequest,
+    AuditEvent,
     Base,
     EmissionCalculation,
     EmissionSource,
@@ -846,6 +848,18 @@ def test_v013_compliance_update_and_verifier_read_only():
         assessment_id = assessment.id
     with TestClient(app) as client:
         login(client, "consultor@calculatuhuella.local")
+        not_applicable_without_reason = client.post(
+            f"/cumplimiento/{assessment_id}/actualizar",
+            data={"status": "No aplica", "owner": "Carlos Uribe", "notes": "   "},
+            follow_redirects=False,
+        )
+        assert not_applicable_without_reason.status_code == 400
+        not_applicable_with_reason = client.post(
+            f"/cumplimiento/{assessment_id}/actualizar",
+            data={"status": "No aplica", "owner": "Carlos Uribe", "notes": "No corresponde al alcance de este inventario."},
+            follow_redirects=False,
+        )
+        assert not_applicable_with_reason.status_code == 303
         response = client.post(
             f"/cumplimiento/{assessment_id}/actualizar",
             data={"status": "Cumple", "owner": "Carlos Uribe", "notes": "Control validado"},
@@ -865,6 +879,205 @@ def test_v013_compliance_update_and_verifier_read_only():
         assessment = session.get(ComplianceAssessment, assessment_id)
         assert assessment.status == "Cumple"
         assert assessment.updated_by == "consultor@calculatuhuella.local"
+
+
+def test_completed_information_request_can_only_be_reopened_by_consulting_roles():
+    with SessionLocal() as session:
+        request_item = session.scalar(select(DataRequest).where(DataRequest.inventory_id == 1))
+        request_item.status = "Completado"
+        request_item.completed_at = datetime.now(UTC)
+        request_id = request_item.id
+        session.commit()
+
+    with TestClient(app) as client:
+        login(client, "cliente@calculatuhuella.local")
+        denied = client.post(
+            f"/informacion/solicitudes/{request_id}/estado",
+            data={"status": "Pendiente"},
+            follow_redirects=False,
+        )
+        assert denied.status_code == 403
+        client.post("/logout")
+        login(client, "consultor@calculatuhuella.local")
+        missing_reason = client.post(
+            f"/informacion/solicitudes/{request_id}/estado",
+            data={"status": "Pendiente"},
+            follow_redirects=False,
+        )
+        assert missing_reason.status_code == 400
+        reopened = client.post(
+            f"/informacion/solicitudes/{request_id}/estado",
+            data={"status": "Pendiente", "reason": "El cliente entregó el soporte pendiente."},
+            follow_redirects=False,
+        )
+        assert reopened.status_code == 303
+
+    with SessionLocal() as session:
+        request_item = session.get(DataRequest, request_id)
+        assert request_item.status == "Pendiente"
+        assert request_item.completed_at is None
+        assert session.scalar(select(AuditEvent).where(AuditEvent.entity_type == "Solicitud", AuditEvent.action == "REABRIR"))
+
+
+def test_client_cannot_close_information_request_as_completed():
+    with SessionLocal() as session:
+        request_item = session.scalar(select(DataRequest).where(DataRequest.inventory_id == 1))
+        request_id = request_item.id
+        original_status = request_item.status
+
+    with TestClient(app) as client:
+        login(client, "cliente@calculatuhuella.local")
+        denied = client.post(
+            f"/informacion/solicitudes/{request_id}/estado",
+            data={"status": "Completado"},
+            follow_redirects=False,
+        )
+        assert denied.status_code == 403
+        response = client.get("/informacion")
+        assert "Completado" not in response.text
+
+    with SessionLocal() as session:
+        request_item = session.get(DataRequest, request_id)
+        assert request_item.status == original_status
+        assert request_item.completed_at is None
+
+
+def test_only_administrator_can_close_information_request_with_pending_items():
+    with SessionLocal() as session:
+        request_item = session.scalar(select(DataRequest).where(DataRequest.inventory_id == 1))
+        request_id = request_item.id
+
+    with TestClient(app) as client:
+        login(client, "consultor@calculatuhuella.local")
+        denied = client.post(
+            f"/informacion/solicitudes/{request_id}/estado",
+            data={"status": "Cerrada con pendientes"},
+            follow_redirects=False,
+        )
+        assert denied.status_code == 403
+        client.post("/logout")
+        login(client, "admin@calculatuhuella.local")
+        closed = client.post(
+            f"/informacion/solicitudes/{request_id}/estado",
+            data={"status": "Cerrada con pendientes"},
+            follow_redirects=False,
+        )
+        assert closed.status_code == 400
+        closed = client.post(
+            f"/informacion/solicitudes/{request_id}/estado",
+            data={"status": "Cerrada con pendientes", "reason": "El área aún no entregó soportes del periodo."},
+            follow_redirects=False,
+        )
+        assert closed.status_code == 303
+
+    with SessionLocal() as session:
+        request_item = session.get(DataRequest, request_id)
+        assert request_item.status == "Cerrada con pendientes"
+        assert request_item.completed_at is not None
+        event = session.scalar(select(AuditEvent).where(AuditEvent.entity_type == "Solicitud", AuditEvent.action == "CERRAR_CON_PENDIENTES", AuditEvent.reason == "El área aún no entregó soportes del periodo."))
+        assert event is not None
+        assert event.detail.endswith("estado nuevo: Cerrada con pendientes")
+
+    with TestClient(app) as client:
+        login(client, "admin@calculatuhuella.local")
+        missing_reason = client.post(
+            f"/informacion/solicitudes/{request_id}/estado",
+            data={"status": "Pendiente"},
+            follow_redirects=False,
+        )
+        assert missing_reason.status_code == 400
+        reopened = client.post(
+            f"/informacion/solicitudes/{request_id}/estado",
+            data={"status": "Pendiente", "reason": "Se recibió nueva información del área."},
+            follow_redirects=False,
+        )
+        assert reopened.status_code == 303
+
+    with SessionLocal() as session:
+        request_item = session.get(DataRequest, request_id)
+        assert request_item.status == "Pendiente"
+        assert request_item.completed_at is None
+        assert session.scalar(select(AuditEvent).where(
+            AuditEvent.entity_type == "Solicitud",
+            AuditEvent.action == "REABRIR",
+            AuditEvent.reason == "Se recibió nueva información del área.",
+        ))
+
+
+def test_admin_conversion_to_closed_with_pending_is_audited_as_sensitive_close():
+    with SessionLocal() as session:
+        request_item = session.scalar(select(DataRequest).where(DataRequest.inventory_id == 1))
+        request_item.status = "Completado"
+        request_item.completed_at = datetime.now(UTC)
+        request_id = request_item.id
+        session.commit()
+
+    with TestClient(app) as client:
+        login(client, "admin@calculatuhuella.local")
+        response = client.post(
+            f"/informacion/solicitudes/{request_id}/estado",
+            data={
+                "status": "Cerrada con pendientes",
+                "reason": "Se cierra el ciclo de este inventario y se deja la brecha para el siguiente periodo.",
+            },
+            follow_redirects=False,
+        )
+        assert response.status_code == 303
+
+    with SessionLocal() as session:
+        request_item = session.get(DataRequest, request_id)
+        assert request_item.status == "Cerrada con pendientes"
+        assert request_item.completed_at is not None
+        event = session.scalar(select(AuditEvent).where(
+            AuditEvent.entity_type == "Solicitud",
+            AuditEvent.action == "CERRAR_CON_PENDIENTES",
+            AuditEvent.reason == "Se cierra el ciclo de este inventario y se deja la brecha para el siguiente periodo.",
+        ))
+        assert event is not None
+        assert "Estado anterior: Completado" in event.detail
+
+
+def test_closed_with_pending_request_can_be_reopened_by_consultant_only():
+    with SessionLocal() as session:
+        request_item = session.scalar(select(DataRequest).where(DataRequest.inventory_id == 1))
+        request_item.status = "Cerrada con pendientes"
+        request_item.completed_at = datetime.now(UTC)
+        request_item.title = "Solicitud cerrada con pendientes demo"
+        request_id = request_item.id
+        session.commit()
+
+    with TestClient(app) as client:
+        login(client, "cliente@calculatuhuella.local")
+        read_only = client.get("/informacion")
+        assert "Solo Administración o Consultoría puede reabrir esta solicitud." in read_only.text
+        assert '<select aria-label="Estado de Solicitud cerrada con pendientes demo" disabled>' in read_only.text
+        denied = client.post(f"/informacion/solicitudes/{request_id}/estado", data={"status": "Pendiente"}, follow_redirects=False)
+        assert denied.status_code == 403
+        client.post("/logout")
+        login(client, "consultor@calculatuhuella.local")
+        reopened_form = client.get("/informacion")
+        assert 'aria-label="Motivo opcional; obligatorio para cerrar con pendientes o reabrir"' in reopened_form.text
+        direct_completion = client.post(
+            f"/informacion/solicitudes/{request_id}/estado",
+            data={"status": "Completado"},
+            follow_redirects=False,
+        )
+        assert direct_completion.status_code == 400
+        assert "Reabre primero la solicitud" in direct_completion.text
+        missing_reason = client.post(f"/informacion/solicitudes/{request_id}/estado", data={"status": "Pendiente"}, follow_redirects=False)
+        assert missing_reason.status_code == 400
+        reopened = client.post(
+            f"/informacion/solicitudes/{request_id}/estado",
+            data={"status": "Pendiente", "reason": "El proveedor remitió la documentación."},
+            follow_redirects=False,
+        )
+        assert reopened.status_code == 303
+
+    with SessionLocal() as session:
+        request_item = session.get(DataRequest, request_id)
+        assert request_item.status == "Pendiente"
+        assert request_item.completed_at is None
+        assert session.scalar(select(AuditEvent).where(AuditEvent.entity_type == "Solicitud", AuditEvent.action == "REABRIR"))
 
 
 def test_v013_methodology_release_and_snapshot():
