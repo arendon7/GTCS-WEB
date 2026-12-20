@@ -12,19 +12,18 @@ Esta confirmación es alcance de V1.0, no evidencia de integración comercial: e
 
 ## Conexión desde el LLM elegido por la empresa
 
-La empresa conecta su propio cliente LLM al endpoint HTTPS MCP de B2G. Codex y Claude Code son los primeros objetivos de compatibilidad; el modelo, proveedor y cuenta de inferencia los administra la empresa. B2G no recibe por esta conexión las credenciales del proveedor LLM. La autorización MCP protege las llamadas al servidor B2G y no delega al modelo acceso directo a la base de datos ni a Microsoft 365.
+La empresa conecta su propio cliente LLM al endpoint HTTPS MCP de B2G. Codex y Claude Code son los primeros objetivos de compatibilidad; el modelo, proveedor y cuenta de inferencia los administra la empresa. B2G no recibe por esta conexión las credenciales del proveedor LLM. La autorización MCP identifica al usuario y a la organización en B2G; la autorización del conector Microsoft 365 es aparte y limita qué ubicaciones y buzones puede consultar B2G. El modelo no obtiene acceso directo a la base de datos, a Microsoft 365 ni a credenciales de esos servicios.
 
 Cuando el endpoint OAuth esté implementado, la guía de instalación para clientes puede partir de estos ejemplos con una URL de ejemplo que debe reemplazarse por la dirección real del entorno:
 
-**Codex** (`~/.codex/config.toml`):
+**Codex CLI** (agregar y verificar el servidor):
 
-```toml
-[mcp_servers.back2green]
-url = "https://b2g.example.com/mcp"
-auth = "oauth"
+```sh
+codex mcp add back2green --url https://b2g.example.com/mcp
+codex mcp list
 ```
 
-Luego autenticar la conexión con `codex mcp login back2green` y confirmar en `/mcp` que el servidor esté disponible.
+Completar el inicio de sesión OAuth que solicite el cliente y comprobar que aparezcan las herramientas autorizadas. La URL es ilustrativa; solo se debe usar la URL oficial del entorno de B2G.
 
 **Claude Code:**
 
@@ -32,9 +31,9 @@ Luego autenticar la conexión con `codex mcp login back2green` y confirmar en `/
 claude mcp add --transport http back2green https://b2g.example.com/mcp
 ```
 
-Después, iniciar Claude Code, abrir `/mcp` y completar la autorización OAuth del servidor. Confirmar el estado con `claude mcp get back2green`.
+Después, iniciar Claude Code, abrir `/mcp` y completar la autorización OAuth del servidor. Confirmar el estado con `claude mcp list`.
 
-Estos son ejemplos de instalación, no prueban que el endpoint actual acepte OAuth. En el corte actual no hay endpoint montado en esta aplicación ni aceptación real desde ninguno de los dos clientes; no repartir claves API compartidas como sustituto de esa autenticación.
+Estos son ejemplos de instalación, no prueban que el endpoint actual acepte OAuth. En el corte actual no hay endpoint montado en esta aplicación ni aceptación real desde ninguno de los dos clientes; no repartir claves API compartidas como sustituto de esa autenticación. El primer piloto debe comprobar que el mismo endpoint aplica los mismos permisos y controles desde ambos clientes y que cada empresa autoriza solo su propio acceso.
 
 ## Herramientas de contrato
 

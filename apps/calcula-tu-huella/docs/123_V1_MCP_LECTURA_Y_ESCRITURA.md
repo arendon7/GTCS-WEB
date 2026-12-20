@@ -1,6 +1,16 @@
 # V1.0: MCP de lectura y escritura
 
-**Estado:** alcance solicitado; diseño por implementar y validar. No implica conexión activa a cuentas, facturación habilitada ni despliegue.
+**Estado:** contrato MCP y piloto in-memory implementados localmente; sin conexión activa a cuentas, facturación habilitada ni despliegue.
+
+## Corte técnico verificado en el código actual
+
+- La app tiene una API REST para listar fuentes (`GET /api/v1/sources`) y recibir actividad (`POST /api/v1/activity-data`), con una clave ligada a una organización.
+- El API REST todavía no expone un endpoint MCP remoto. Sí existe un contrato de herramientas MCP ejecutable en memoria (`app/mcp_contract.py`); por ahora no tiene negociación mediante HTTP ni conexión comercial desde clientes.
+- La clave REST identifica una integración de organización, pero hoy no define permisos por herramienta, usuario, tipo de operación o recurso. No se debe reutilizar como autorización completa del MCP.
+- El API actual no busca ni lee documentos y no ofrece carga de evidencias o respuesta a solicitudes desde esa integración.
+- `UsageCounter` guarda snapshots mensuales de usuarios, sedes, inventarios y almacenamiento; no es un ledger de consumo de MCP ni registra tokens por operación.
+
+El primer conector priorizado por el propietario es **Microsoft 365: SharePoint/OneDrive y Outlook**. Además, cada empresa debe poder elegir su propio cliente LLM compatible con MCP, empezando por Codex y Claude Code. La cuenta y el proveedor de inferencia pertenecen a la empresa: B2G no exige que el cliente entregue sus claves de OpenAI o Anthropic. El cliente se conecta al servidor MCP de B2G por HTTPS y autoriza a un usuario de su organización mediante OAuth; Microsoft 365 se autoriza aparte, desde B2G y solo para los sitios, carpetas o buzones permitidos. El cliente LLM nunca recibe acceso directo a la base de B2G ni las credenciales de Microsoft. En desarrollo local se puede usar un transporte local; para el servicio comercial multiempresa, el objetivo es un endpoint HTTPS autenticado. En este turno no se conectan cuentas ni se solicitan credenciales.
 
 ## Resultado esperado
 
@@ -20,10 +30,34 @@ Cada empresa podrá conectar sistemas que autorice para consultar información, 
 3. Los archivos se validan por tipo, tamaño, malware y asociación; la carga queda en estado de revisión y nunca aprueba automáticamente el soporte ni la actividad.
 4. Las credenciales de conectores se revocan y rotan sin exponer secretos al modelo, a logs ni a respuestas de herramientas. El cliente puede desconectar un sistema y consultar el historial de acceso.
 5. Pruebas de aceptación cubren lectura y escritura autorizadas, denegación por rol, aislamiento multiempresa, carga duplicada, auditoría, revocación, errores/reintentos y confirmación antes de acciones sensibles.
+6. La misma suite de aceptación se recorre desde Codex y Claude Code, primero en lectura y luego con permisos de escritura limitados: el cliente debe mostrar quién/qué empresa autoriza, pedir confirmación para cada carga o envío y devolver el estado pendiente de revisión. La confirmación booleana que ve el servidor no sustituye la aprobación humana ni demuestra por sí sola consentimiento; la integración cliente/servidor debe verificarlo como parte del flujo OAuth y de llamadas sensibles.
 
 ## Medición y cobro
 
-Registrar uso por empresa, conector, herramienta y operación, incluyendo unidades de consumo necesarias para diseñar cobro por tokens. La medición debe poder auditarse y mostrar límites y consumo al cliente. Cobro efectivo, tarifas, saldo/prepago y suspensión por agotamiento requieren decisión comercial y legal aparte; no forman parte de la primera conexión de prueba.
+Registrar cada operación por empresa, instalación/conector, herramienta, actor, resultado y periodo. Medir llamadas, bytes/documentos y los contadores efectivamente informados por los servicios externos. No inferir tokens a partir del tamaño del JSON o del archivo.
+
+Hay una distinción técnica para el cobro: si un cliente conecta un MCP a un asistente/modelo que corre fuera de Back 2 Green, el servidor MCP no necesariamente ve los tokens de entrada/salida de ese modelo. Para cobrar tokens exactos se requiere ejecutar el modelo mediante un servicio propio o recibir telemetría verificable del proveedor. Hasta decidirlo, el ledger registra consumo observable del MCP y cualquier token informado por una fuente confiable, separado de la facturación. Tarifas, saldo/prepago, corte y suspensión requieren decisión comercial y legal aparte.
+
+## Brechas contra la base existente
+
+La integración actual puede seguir coexistiendo con MCP durante la transición. Antes de habilitar escrituras MCP para empresas, hace falta una identidad autenticada con permisos mínimos por herramienta, separar claves/API REST de autorizaciones OAuth, adaptar la carga a la validación documental existente, y auditar tanto acceso como escrituras. La integración no puede asignar estado de aprobado ni ejecutar acciones reservadas a Administración o Revisor.
+
+## Incrementos de implementación
+
+1. **Contrato local sin credenciales:** servidor MCP con herramientas tipadas y conector falso; verificar protocolo, esquemas, errores y aislamiento por empresa con fixtures sintéticos. El primer corte local de este contrato ya está en el árbol de trabajo y aún no acredita transporte ni conexión comercial.
+2. **Autorización y auditoría:** montar MCP remoto con OAuth compatible con clientes MCP, principal derivado del token verificado, actor/organización, scopes de lectura y escritura, revocación, idempotencia y registro de operación. Probar onboarding y consentimiento de escrituras desde Codex y Claude Code con dos organizaciones sintéticas. Añadir migración solo después de reconciliar la secuencia de migraciones activa.
+3. **Lectura Microsoft 365:** buscar metadatos y documentos autorizados en SharePoint/OneDrive y mensajes de Outlook; devolver candidatos con vínculo de origen, periodo y razones de coincidencia. El resultado es sugerencia, no validación del soporte.
+4. **Escritura documental:** cargar el archivo elegido al repositorio de la empresa con validación, hash, clasificación de fuente/periodo, idempotencia y estado pendiente de revisión.
+5. **Avance operativo permitido:** crear/completar actividad y responder solicitudes según los permisos delegados; rechazar aprobación, cierre sensible y exportación definitiva. Dejar confirmación humana cuando una acción vaya a cambiar registros o compartir información.
+6. **Medición auditable:** ledger por llamada/operación, con unidades externas observables. Mantener los contadores de plan separados y decidir modelo de cobro cuando exista una fuente fiable de tokens y aprobación comercial/legal.
+
+**Siguiente entrega de ingeniería:** incremento 1, aislado y sin llamadas externas. No se atribuye avance funcional comercial hasta que pase los gates de seguridad, aislamiento, pruebas de contrato e integración descritos arriba.
+
+## Nota de implementación MCP
+
+El runtime actual es Python 3.12 con FastAPI. El SDK oficial de Python para MCP (línea v2) requiere Python 3.11+ y permite montar el transporte **Streamable HTTP** como aplicación ASGI dentro de una app existente. Es el candidato técnico para el adaptador; la implementación debe fijar una versión concreta en dependencias y validar explícitamente DNS rebinding, allowlist de host/origen y límite de cuerpo. La configuración segura para localhost no debe trasladarse a un dominio público sin ajustar esa allowlist.
+
+Referencias oficiales consultadas: [instalación del SDK Python](https://py.sdk.modelcontextprotocol.io/get-started/installation/), [montaje ASGI](https://github.com/modelcontextprotocol/python-sdk/blob/main/docs/run/asgi.md) y [migración a SDK v2](https://py.sdk.modelcontextprotocol.io/migration/).
 
 ## Despliegue por etapas
 
