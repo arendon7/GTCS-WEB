@@ -155,6 +155,18 @@ class MCPPrincipalAuthorizer(Protocol):
         allowed_capabilities: frozenset[str],
     ) -> None: ...
 
+
+class MCPOperationAuditor(Protocol):
+    async def run(
+        self,
+        principal: MCPPrincipal,
+        tool_name: str,
+        payload: Mapping[str, object],
+        operation: Callable[[], Awaitable[object]],
+        *,
+        idempotency_key: str = "",
+    ) -> object: ...
+
 def build_mcp_server(
     backend: MCPToolBackend,
     *,
@@ -163,6 +175,7 @@ def build_mcp_server(
     resource_server_url: str,
     idempotency_store: MCPIdempotencyStore | None = None,
     principal_authorizer: MCPPrincipalAuthorizer | None = None,
+    operation_auditor: MCPOperationAuditor | None = None,
 ) -> MCPServer:
     """Build the scoped tool contract; callers own secure ASGI mounting."""
 
@@ -191,6 +204,20 @@ def build_mcp_server(
             raise ToolError("El MCP no está habilitado: falta verificar la membresía y el rol del usuario.")
         principal_authorizer.assert_allowed(principal, allowed_capabilities)
 
+    async def _audited(
+        principal: MCPPrincipal,
+        tool_name: str,
+        payload: Mapping[str, object],
+        operation: Callable[[], Awaitable[object]],
+        *,
+        idempotency_key: str = "",
+    ) -> object:
+        if operation_auditor is None:
+            raise ToolError("El MCP no está habilitado: falta auditoría persistente de operaciones.")
+        return await operation_auditor.run(
+            principal, tool_name, payload, operation, idempotency_key=idempotency_key
+        )
+
     read_capabilities = frozenset({"provide_data", "manage_sources", "review", "view_methodology"})
     write_capabilities = frozenset({"provide_data", "manage_sources"})
 
@@ -199,7 +226,7 @@ def build_mcp_server(
         """List sources visible to the authenticated organization."""
         principal = _principal(READ_SCOPE)
         _authorize(principal, read_capabilities)
-        return await backend.list_sources(principal)
+        return await _audited(principal, "list_emission_sources", {}, lambda: backend.list_sources(principal))
 
     @server.tool()
     async def search_enterprise_documents(
@@ -212,8 +239,10 @@ def build_mcp_server(
         """Find document metadata in an already authorized M365 connection."""
         principal = _principal(READ_SCOPE)
         _authorize(principal, read_capabilities)
-        return await backend.search_documents(
-            principal, provider, query, period_start, period_end, limit
+        return await _audited(
+            principal, "search_enterprise_documents",
+            {"provider": provider, "query": query, "period_start": period_start, "period_end": period_end, "limit": limit},
+            lambda: backend.search_documents(principal, provider, query, period_start, period_end, limit),
         )
 
     @server.tool()
@@ -234,7 +263,10 @@ def build_mcp_server(
             raise ToolError("Confirma esta carga concreta en el cliente antes de continuar.")
         if period_end < period_start:
             raise ToolError("El periodo final no puede preceder al inicial.")
-        return await _write_store().execute(
+        return await _audited(principal, "upload_evidence", {
+            "document_ref": document_ref, "inventory_id": inventory_id, "source_id": source_id,
+            "period_start": period_start.isoformat(), "period_end": period_end.isoformat(), "notes": notes,
+        }, lambda: _write_store().execute(
             principal,
             "upload_evidence",
             idempotency_key,
@@ -250,7 +282,7 @@ def build_mcp_server(
                 principal, idempotency_key, document_ref, inventory_id, source_id,
                 period_start, period_end, notes,
             ),
-        )
+        ), idempotency_key=idempotency_key)
 
     @server.tool()
     async def submit_activity(
@@ -271,7 +303,10 @@ def build_mcp_server(
             raise ToolError("Confirma este registro concreto en el cliente antes de enviarlo.")
         if period_end < period_start:
             raise ToolError("El periodo final no puede preceder al inicial.")
-        return await _write_store().execute(
+        return await _audited(principal, "submit_activity", {
+            "source_id": source_id, "period_start": period_start.isoformat(), "period_end": period_end.isoformat(),
+            "value": value, "unit": unit, "origin": origin, "notes": notes,
+        }, lambda: _write_store().execute(
             principal,
             "submit_activity",
             idempotency_key,
@@ -288,7 +323,7 @@ def build_mcp_server(
                 principal, idempotency_key, source_id, period_start, period_end,
                 value, unit, origin, notes,
             ),
-        )
+        ), idempotency_key=idempotency_key)
 
     @server.tool()
     async def respond_to_information_request(
@@ -303,7 +338,9 @@ def build_mcp_server(
         _authorize(principal, write_capabilities)
         if not confirm_reply:
             raise ToolError("Confirma esta respuesta concreta en el cliente antes de enviarla.")
-        return await _write_store().execute(
+        return await _audited(principal, "respond_to_information_request", {
+            "request_id": request_id, "response": response, "document_ref": document_ref,
+        }, lambda: _write_store().execute(
             principal,
             "respond_to_information_request",
             idempotency_key,
@@ -315,6 +352,6 @@ def build_mcp_server(
             lambda: backend.respond_to_request(
                 principal, idempotency_key, request_id, response, document_ref,
             ),
-        )
+        ), idempotency_key=idempotency_key)
 
     return server

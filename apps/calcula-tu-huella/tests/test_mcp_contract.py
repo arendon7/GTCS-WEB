@@ -107,6 +107,11 @@ class _TestPrincipalAuthorizer:
         assert allowed_capabilities
 
 
+class _TestOperationAuditor:
+    async def run(self, principal, tool_name, payload, operation, *, idempotency_key=""):
+        return await operation()
+
+
 def _access_token(*, org=41, subject="client-user-7", scopes=(READ_SCOPE,)):
     return AccessToken(
         token="synthetic-access-token",
@@ -151,6 +156,7 @@ def test_streamable_http_client_gets_only_sources_for_its_authenticated_organiza
             resource_server_url="https://mcp.example.test/mcp",
             idempotency_store=_TestIdempotencyStore(),
             principal_authorizer=_TestPrincipalAuthorizer(),
+            operation_auditor=_TestOperationAuditor(),
         )
         app = server.streamable_http_app(
             streamable_http_path="/mcp",
@@ -266,6 +272,7 @@ def test_mcp_read_and_write_tools_execute_with_verified_tenant_context():
         resource_server_url="https://mcp.example.test/mcp",
         idempotency_store=_TestIdempotencyStore(),
         principal_authorizer=_TestPrincipalAuthorizer(),
+        operation_auditor=_TestOperationAuditor(),
     )
     token = _access_token(
         org=73,
@@ -359,6 +366,7 @@ def test_mcp_read_scope_cannot_call_write_tools():
         issuer_url="https://identity.example.test/",
         resource_server_url="https://mcp.example.test/mcp",
         principal_authorizer=_TestPrincipalAuthorizer(),
+        operation_auditor=_TestOperationAuditor(),
     )
     token = _access_token(org=73, scopes=(READ_SCOPE,))
 
@@ -395,6 +403,7 @@ def test_mcp_write_fails_closed_when_persistent_idempotency_is_not_configured():
         issuer_url="https://identity.example.test/",
         resource_server_url="https://mcp.example.test/mcp",
         principal_authorizer=_TestPrincipalAuthorizer(),
+        operation_auditor=_TestOperationAuditor(),
     )
     token = _access_token(org=73, scopes=(READ_SCOPE, ACTIVITY_WRITE_SCOPE))
 
@@ -456,6 +465,7 @@ def test_mcp_writes_require_operation_specific_client_confirmation():
         issuer_url="https://identity.example.test/",
         resource_server_url="https://mcp.example.test/mcp",
         principal_authorizer=_TestPrincipalAuthorizer(),
+        operation_auditor=_TestOperationAuditor(),
     )
     token = _access_token(
         org=73,

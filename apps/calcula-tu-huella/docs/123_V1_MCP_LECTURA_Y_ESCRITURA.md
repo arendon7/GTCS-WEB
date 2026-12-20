@@ -1,6 +1,6 @@
 # V1.0: MCP de lectura y escritura
 
-**Estado:** contrato MCP y piloto in-memory implementados localmente; sin conexión activa a cuentas, facturación habilitada ni despliegue.
+**Estado:** contrato MCP local con autorización de membresía, idempotencia persistente y registro mínimo de uso; sin endpoint expuesto, conexión activa a cuentas, facturación habilitada ni despliegue.
 
 ## Corte técnico verificado en el código actual
 
@@ -44,8 +44,8 @@ La integración actual puede seguir coexistiendo con MCP durante la transición.
 
 ## Incrementos de implementación
 
-1. **Contrato local sin credenciales:** servidor MCP con herramientas tipadas y conector falso; verificar protocolo, esquemas, errores, aislamiento por empresa, confirmación por operación y paso de claves de idempotencia al backend con fixtures sintéticos. Avance en candidata local: se añadió `SQLAlchemyMCPIdempotencyStore`, con clave única por empresa/usuario/actor/herramienta, hash de la solicitud, reproducción de respuestas terminadas, rechazo de reuso con contenido distinto y bloqueo de reintentos cuyo resultado quedó incierto. El servidor falla cerrado para escritura si no se le inyecta un almacén. La operación de dominio todavía debe aplicar la misma clave en su transacción: el intervalo entre un efecto externo y la persistencia de la respuesta no se puede resolver solo con esta tabla.
-2. **Autorización y auditoría:** montar MCP remoto con OAuth compatible con clientes MCP, principal derivado del token verificado, actor/organización, scopes de lectura y escritura, revocación, idempotencia y registro de operación. Probar onboarding y consentimiento de escrituras desde Codex y Claude Code con dos organizaciones sintéticas. Añadir migración solo después de reconciliar la secuencia de migraciones activa.
+1. **Contrato local sin credenciales:** servidor MCP con herramientas tipadas y conector falso; verificar protocolo, esquemas, errores, aislamiento por empresa, confirmación por operación y paso de claves de idempotencia al backend con fixtures sintéticos. La candidata incluye `SQLAlchemyMCPIdempotencyStore`, clave única por empresa/usuario/actor/herramienta, hash de solicitud, reproducción de respuestas terminadas, rechazo de reuso con contenido distinto y bloqueo de reintentos cuyo resultado quedó incierto. El backend de dominio todavía debe aplicar la clave en su transacción.
+2. **Autorización y auditoría:** ya se añadió una comprobación de usuario y membresía activa en cada llamada y un auditor inyectable que falla cerrado si no está configurado. `mcp_operation_audits` conserva herramienta, empresa, actor, resultado, duración, tamaño de solicitud/respuesta y hash de clave; no guarda consultas, notas, respuestas ni archivos. La migración `20261220_0036` encadena esta tabla al corte local actual. Aún falta montar MCP remoto con OAuth compatible, revocación y expiración, conectar el backend de dominio y probar consentimiento desde Codex y Claude Code con dos organizaciones sintéticas.
 3. **Lectura Microsoft 365:** buscar metadatos y documentos autorizados en SharePoint/OneDrive y mensajes de Outlook; devolver candidatos con vínculo de origen, periodo y razones de coincidencia. El resultado es sugerencia, no validación del soporte.
 4. **Escritura documental:** cargar el archivo elegido al repositorio de la empresa con validación, hash, clasificación de fuente/periodo, idempotencia y estado pendiente de revisión.
 5. **Avance operativo permitido:** crear/completar actividad y responder solicitudes según los permisos delegados; rechazar aprobación, cierre sensible y exportación definitiva. Dejar confirmación humana cuando una acción vaya a cambiar registros o compartir información.
@@ -55,12 +55,12 @@ La integración actual puede seguir coexistiendo con MCP durante la transición.
 
 ### Corte local de idempotencia persistente
 
-- La migración candidata `20261219_0035` crea el registro de idempotencia con unicidad multiempresa y conserva el historial en downgrade.
-- La migración se aplicó en una SQLite temporal y aislada desde la base vacía hasta `20261219_0035`.
+- La migración candidata `20261219_0035` crea el registro de idempotencia; `20261220_0036` añade auditoría MCP con índices por empresa, usuario, herramienta, resultado y fecha. Ambas conservan historial en downgrade.
+- La cadena migratoria se aplicó en SQLite temporal y aislada desde la base vacía hasta `20261220_0036`, que queda como head de este checkout.
 - Se agregaron pruebas de replay entre instancias del almacén, rechazo de contenido cambiado, aislamiento por actor, bloqueo de escrituras sin almacén y reconciliación explícita después de un resultado incierto.
 - Se añadió autorización SQLAlchemy de usuario/membresía/rol por llamada y pruebas para membresía revocada, usuario inactivo, tenant cruzado, capacidad insuficiente y fallo cerrado sin autorizador.
-- En la última candidata, las pruebas focales de MCP pasaron **15 pruebas**; la suite completa de `apps/calcula-tu-huella` pasó **294 pruebas en 227.97 s**, con una advertencia deprecada existente de Starlette/AnyIO. `git diff --check` también pasó.
-- No está montado un servidor MCP en la aplicación web, no existe todavía una implementación que conecte este almacén con las mutaciones persistentes de la app y no se hicieron llamadas a Microsoft 365. Por tanto, este corte sigue siendo infraestructura local verificable, no una integración comercial habilitada.
+- En este bloque, las pruebas focales de MCP pasaron **16 pruebas en 1.42 s** y `git diff --check` pasó. No se repitió aquí la suite completa.
+- No está montado un servidor MCP en la aplicación web, no existe todavía un backend que conecte estas herramientas con las mutaciones persistentes de la app y no se hicieron llamadas a Microsoft 365, Codex ni Claude Code. Por tanto, este corte sigue siendo infraestructura local verificable, no una integración comercial habilitada.
 - La migración depende de `20261218_0034`, que a su vez depende de `20261217_0033`; la colisión conocida de esa `0033` con el trabajo de ROE/RUA debe reconciliarse antes de integrar ambas ramas o publicar la cadena.
 
 ## Nota de implementación MCP

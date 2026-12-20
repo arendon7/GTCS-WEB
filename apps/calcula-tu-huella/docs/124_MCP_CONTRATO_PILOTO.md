@@ -2,13 +2,13 @@
 
 ## Estado
 
-Hay un primer piloto ejecutable en memoria, sin conexión externa. No hay endpoint MCP montado, identidad OAuth de producción, conector Microsoft Graph, persistencia MCP ni cobro. El servidor no está expuesto desde la app.
+El contrato local ya incluye autorización de membresía en cada llamada, persistencia de idempotencia para escrituras y auditoría mínima de uso. Sigue sin endpoint MCP montado, proveedor OAuth de producción, backend de dominio enlazado a las rutas MCP ni conector Microsoft Graph. No hay conexión real desde Codex o Claude Code ni cobro. El servidor no está expuesto desde la app.
 
 ## Requisito de producto confirmado · 20 de diciembre de 2026
 
 Cada empresa debe poder conectar su propio cliente LLM compatible con MCP. Codex y Claude Code son los primeros clientes previstos. Desde el cliente LLM se deben poder consultar fuentes y documentos, cargar evidencias, registrar actividad y responder solicitudes; las escrituras requieren scopes separados y dejan el dato pendiente de revisión. El LLM nunca aprueba datos, evidencia o factores, ni cierra excepciones. La identidad del cliente LLM pertenece a la empresa; B2G autentica y autoriza el acceso a sus propios recursos por organización, actor, herramienta y operación. La conexión a Microsoft 365 es un conector de datos aparte y solo busca en ubicaciones que la empresa autorice.
 
-Esta confirmación es alcance de V1.0, no evidencia de integración comercial: el corte ejecutable sigue siendo el contrato in-memory descrito abajo, sin HTTP OAuth montado ni prueba de conexión real desde Codex o Claude.
+Esta confirmación es alcance de V1.0, no evidencia de integración comercial. Codex y Claude Code se conectarán como clientes MCP al servicio de Back 2 Green y usarán el modelo y la suscripción que cada empresa ya administra. La auditoría de Back 2 Green puede medir llamadas, actor, herramienta, resultado, latencia y tamaños de solicitud/respuesta. No puede inferir tokens de inferencia del proveedor: cobrar tokens requiere telemetría verificable del proveedor o un proxy de inferencia controlado y aprobado por la empresa.
 
 ## Conexión desde el LLM elegido por la empresa
 
@@ -56,14 +56,16 @@ Organización, `user_id` interno de Back 2 Green y actor externo vienen del toke
 - `tests/test_mcp_contract.py` ejercita las cinco herramientas mediante el cliente SDK en memoria: lectura de fuentes, búsqueda documental sintética, carga, creación de actividad y respuesta a solicitud. También conecta por Streamable HTTP a un servidor ASGI sintético: dos tokens de lectura reciben datos de organizaciones distintas, el token con permiso escribe evidencia con confirmación, y la misma carga se rechaza para lectura solamente o sin confirmación antes de llegar al backend. Cubre además rechazo de periodos inválidos.
 - La confirmación se envía por operación (`confirm_upload`, `confirm_submit`, `confirm_reply`) y no amplía scopes ni permisos. Es una guarda del contrato MCP, no prueba criptográfica de quién pulsó confirmar; la aceptación desde Codex y Claude debe verificar que ambos clientes soliciten confirmación del usuario antes de estas llamadas.
 - Cada escritura requiere una clave de idempotencia con formato acotado, que el contrato pasa al backend junto con la empresa y el actor verificados. El backend de aplicación todavía debe persistir esa clave por ámbito y garantizar resultado estable en reintentos; el corte in-memory no demuestra deduplicación persistente.
-- La suite completa de esta candidata pasó **284 pruebas** en 200.47 s con una advertencia existente de Starlette/AnyIO. Incluye el contrato MCP y corresponde a este checkout local; el gate de CI del PR aún debe correr sobre el head que incorpore este incremento.
+- `mcp_operation_audits` registra empresa, usuario, actor LLM, herramienta, resultado, duración, tamaños y hash de la clave de idempotencia. No conserva consultas, notas, respuestas ni documentos. Estos datos habilitan métricas de uso por empresa y soporte; no equivalen a tokens facturables.
+- El auditor se inyecta al componer el servidor y el contrato falla cerrado si falta. Los tests usan un auditor sintético en memoria; la migración crea la tabla persistente. La UI de administración, retención configurable, exportación de auditoría y límites de uso por plan aún no están implementados.
+- El bloque MCP local más reciente pasó **16 pruebas focales** en 1.42 s (contrato, idempotencia y auditoría). La migración vacía SQLite llegó a `20261220_0036` como head; `git diff --check` pasó. No se repitió la suite completa en este bloque.
 - La prueba Streamable HTTP usa dos tokens sintéticos y un backend de prueba; no prueba OAuth integrado, conexión desde las aplicaciones Codex o Claude Code, ni backend de base de datos, conector Microsoft real, auditoría persistente, malware scanning o idempotencia. Esos gates siguen pendientes.
 - La aceptación deberá ejecutar los ejemplos anteriores con dos organizaciones sintéticas y verificar el mismo contrato desde Codex y Claude Code. Un cliente con solo lectura debe fallar al intentar cargar evidencia; un cliente con permiso de escritura podrá subir y enviar el registro a revisión, nunca aprobarlo.
 
 ## Siguiente orden de ingeniería
 
-1. Adaptador OAuth 2.1 de la plataforma y credenciales de integración con scopes administrables, revocación y expiración.
-2. Backend de aplicación que reusa las validaciones existentes y aplica separación de empresa en cada operación.
+1. Backend de aplicación que reusa las validaciones existentes y aplica separación de empresa en cada operación; conectar la nueva auditoría y transacciones idempotentes con los side effects.
+2. Adaptador OAuth 2.1 de la plataforma y credenciales de integración con scopes administrables, revocación y expiración.
 3. Adaptador Microsoft Graph para búsqueda de facturas/soportes y carga controlada a SharePoint/OneDrive/Outlook según permisos acordados.
 4. Pruebas HTTP con tokens válidos, expirados, sin scope, recurso incorrecto y organización cruzada; límites de contenido, SSRF y auditoría.
 5. Ledger de eventos de uso. No cobrar tokens de un modelo externo sin telemetría del proveedor o proxy propio confiable.
