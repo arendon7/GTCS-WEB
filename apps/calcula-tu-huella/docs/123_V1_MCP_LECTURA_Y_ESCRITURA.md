@@ -51,18 +51,18 @@ La integración actual puede seguir coexistiendo con MCP durante la transición.
 5. **Avance operativo permitido:** crear/completar actividad y responder solicitudes según los permisos delegados; rechazar aprobación, cierre sensible y exportación definitiva. Dejar confirmación humana cuando una acción vaya a cambiar registros o compartir información.
 6. **Medición auditable:** ledger por llamada/operación, con unidades externas observables. Mantener los contadores de plan separados y decidir modelo de cobro cuando exista una fuente fiable de tokens y aprobación comercial/legal.
 
-**Siguiente entrega de ingeniería:** incremento 1, aislado y sin llamadas externas. No se atribuye avance funcional comercial hasta que pase los gates de seguridad, aislamiento, pruebas de contrato e integración descritos arriba.
+**Siguiente entrega de ingeniería:** terminar idempotencia transaccional y montar Streamable HTTP con OAuth/scopes en la composición de FastAPI. Mantener el estado de candidato hasta superar CI y aceptación desde Codex y Claude Code con tenants sintéticos.
 
 ### Corte local de idempotencia persistente
 
 - La migración candidata `20261219_0035` crea el registro de idempotencia; `20261220_0036` añade auditoría MCP con índices por empresa, usuario, herramienta, resultado y fecha. Ambas conservan historial en downgrade.
-- La cadena migratoria se aplicó en SQLite temporal y aislada desde la base vacía hasta `20261220_0036`, que queda como head de este checkout.
+- La cadena migratoria se aplicó en SQLite temporal y aislada desde la base vacía, partiendo de ROE/RUA `20261211_0033`, hasta `20261220_0037`, que queda como head del candidato apilado.
 - Se agregaron pruebas de replay entre instancias del almacén, rechazo de contenido cambiado, aislamiento por actor, bloqueo de escrituras sin almacén y reconciliación explícita después de un resultado incierto.
 - Se añadió autorización SQLAlchemy de usuario/membresía/rol por llamada y pruebas para membresía revocada, usuario inactivo, tenant cruzado, capacidad insuficiente y fallo cerrado sin autorizador.
-- En este bloque, **42 pruebas combinadas** de MCP y arquitectura pasaron y la regresión completa pasó **304 pruebas en 210.54 s**, con una advertencia deprecada existente de Starlette/AnyIO. La cadena de migraciones vacía SQLite llegó a `20261220_0037`; `git diff --check` pasó.
+- En el candidato apilado, **37 pruebas focales** de MCP y arquitectura pasaron; la regresión completa pasó **289 pruebas en 195.55 s**, con una advertencia deprecada existente de Starlette/AnyIO. La cadena de migraciones vacía SQLite llegó a `20261220_0037`; `git diff --check` pasó.
 - La vista “Datos y evidencias” ya muestra las respuestas MCP asociadas a cada solicitud, con actor y evidencia opcional; el estado sigue abierto/en revisión.
 - No está montado un servidor MCP en la aplicación web ni existe OAuth de producción; el adaptador documental solo tiene una interfaz, no Microsoft Graph real. No se hicieron llamadas a Microsoft 365, Codex ni Claude Code. Por tanto, este corte sigue siendo infraestructura local verificable, no una integración comercial habilitada.
-- La migración depende de `20261218_0034`, que a su vez depende de `20261217_0033`; la colisión conocida de esa `0033` con el trabajo de ROE/RUA debe reconciliarse antes de integrar ambas ramas o publicar la cadena.
+- La migración `20261219_0035` ahora depende de la revisión ROE/RUA `20261211_0033`; las migraciones MCP continúan por `0036` y `0037`. El candidato se apila sobre el head del PR #375 y no modifica ni fusiona ese PR.
 
 ## Nota de implementación MCP
 

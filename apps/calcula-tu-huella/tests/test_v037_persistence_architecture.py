@@ -42,10 +42,10 @@ def test_v037_health_and_persistence_summary():
     assert summary["architecture_split_ok"] is True
     assert summary["persistence"]["split_ok"] is True
     assert summary["persistence"]["database_lines"] < 2200
-    assert summary["persistence"]["model_module_count"] == 11
+    assert summary["persistence"]["model_module_count"] == 10
     assert summary["persistence"]["model_class_count"] == 113
     assert summary["persistence"]["repository_count"] == 5
-    assert summary["persistence"]["service_count"] == 6
+    assert summary["persistence"]["service_count"] == 5
 
 
 def test_v037_database_is_compatibility_facade_without_orm_classes():

@@ -44,7 +44,7 @@ def test_v043_health_architecture_and_storage_probe():
         summary = client.get("/api/arquitectura/resumen").json()
         assert summary["persistence"]["model_class_count"] == 113
     assert summary["persistence"]["repository_count"] == 5
-    assert summary["persistence"]["service_count"] == 6
+    assert summary["persistence"]["service_count"] == 5
     assert summary["owned_route_count"] == 71
     assert summary["architecture_split_ok"] is True
 
