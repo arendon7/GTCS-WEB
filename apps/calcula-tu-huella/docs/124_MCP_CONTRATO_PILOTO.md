@@ -2,7 +2,7 @@
 
 ## Estado
 
-El contrato local ya incluye autorización de membresía en cada llamada, persistencia de idempotencia para escrituras y auditoría mínima de uso. Sigue sin endpoint MCP montado, proveedor OAuth de producción, backend de dominio enlazado a las rutas MCP ni conector Microsoft Graph. No hay conexión real desde Codex o Claude Code ni cobro. El servidor no está expuesto desde la app.
+El contrato local ya incluye autorización de membresía en cada llamada, persistencia de idempotencia para escrituras, auditoría mínima de uso y un adaptador SQLAlchemy para listar fuentes, buscar metadatos mediante un proveedor inyectado, cargar evidencias, registrar actividad y responder solicitudes. Sigue sin endpoint MCP montado, proveedor OAuth de producción ni conector Microsoft Graph concreto. No hay conexión real desde Codex o Claude Code ni cobro. El servidor no está expuesto desde la app.
 
 ## Requisito de producto confirmado · 20 de diciembre de 2026
 
@@ -58,17 +58,21 @@ Organización, `user_id` interno de Back 2 Green y actor externo vienen del toke
 - Cada escritura requiere una clave de idempotencia con formato acotado, que el contrato pasa al backend junto con la empresa y el actor verificados. El backend de aplicación todavía debe persistir esa clave por ámbito y garantizar resultado estable en reintentos; el corte in-memory no demuestra deduplicación persistente.
 - `mcp_operation_audits` registra empresa, usuario, actor LLM, herramienta, resultado, duración, tamaños y hash de la clave de idempotencia. No conserva consultas, notas, respuestas ni documentos. Estos datos habilitan métricas de uso por empresa y soporte; no equivalen a tokens facturables.
 - `SQLAlchemyMCPUsageReader` resume llamadas, errores, bytes y duración media por empresa y rango UTC; excluye otros tenants y devuelve explícitamente `model_tokens: null` y `billing_enabled: false`.
+- `SQLAlchemyMCPToolBackend` vuelve a validar tenant, inventario, fuente, periodo, unidad, origen y evidencia. Crea actividades en “En revisión”, sube archivos validados a almacenamiento, y persiste respuestas append-only con la solicitud abierta en “En revisión”. No aprueba ni cierra.
+- `DataRequestResponse` conserva actor, usuario, empresa, texto de respuesta y evidencia opcional. La migración `20261220_0037` la añade sin borrar el historial existente.
+- La vista “Datos y evidencias” presenta esas respuestas junto a la solicitud; responder cambia a “En revisión” y nunca cierra el caso.
+- El proveedor documental es una interfaz inyectada que recibe el principal autenticado; no hay aún implementación de Microsoft Graph ni administración UI del consentimiento M365. Las referencias aceptadas son opacas y la búsqueda solo devuelve metadatos en lista blanca.
 - El auditor se inyecta al componer el servidor y el contrato falla cerrado si falta. Los tests usan un auditor sintético en memoria; la migración crea la tabla persistente. La UI de administración, retención configurable, exportación de auditoría y límites de uso por plan aún no están implementados.
-- El bloque MCP local más reciente pasó **17 pruebas focales** (contrato, idempotencia, auditoría y resumen de uso). La migración vacía SQLite llegó a `20261220_0036` como head; `git diff --check` pasó. No se repitió la suite completa en este bloque.
-- La prueba Streamable HTTP usa dos tokens sintéticos y un backend de prueba; no prueba OAuth integrado, conexión desde las aplicaciones Codex o Claude Code, ni backend de base de datos, conector Microsoft real, auditoría persistente, malware scanning o idempotencia. Esos gates siguen pendientes.
+- El bloque de backend MCP pasó **42 pruebas combinadas** de contrato, idempotencia, auditoría, uso, backend SQLAlchemy, interfaz de respuesta y arquitectura de persistencia; la regresión completa de la app pasó **304 pruebas en 210.54 s**, con una advertencia deprecada existente de Starlette/AnyIO. La migración vacía SQLite llegó a `20261220_0037` como head; `git diff --check` pasó.
+- La prueba Streamable HTTP usa dos tokens sintéticos y un backend de prueba; la prueba SQLAlchemy usa SQLite aislado. No prueba OAuth integrado, conexión desde Codex o Claude Code, Microsoft Graph real, despliegue, retención/auditoría UI, análisis antimalware ni idempotencia transaccional entre el side effect y la respuesta guardada. Esos gates siguen pendientes.
 - La aceptación deberá ejecutar los ejemplos anteriores con dos organizaciones sintéticas y verificar el mismo contrato desde Codex y Claude Code. Un cliente con solo lectura debe fallar al intentar cargar evidencia; un cliente con permiso de escritura podrá subir y enviar el registro a revisión, nunca aprobarlo.
 
 ## Siguiente orden de ingeniería
 
-1. Backend de aplicación que reusa las validaciones existentes y aplica separación de empresa en cada operación; conectar la nueva auditoría y transacciones idempotentes con los side effects.
+1. Integrar idempotencia con side effects en una sola transacción o patrón outbox/deduplicación con prueba de recuperación tras fallo.
 2. Adaptador OAuth 2.1 de la plataforma y credenciales de integración con scopes administrables, revocación y expiración.
 3. Adaptador Microsoft Graph para búsqueda de facturas/soportes y carga controlada a SharePoint/OneDrive/Outlook según permisos acordados.
-4. Pruebas HTTP con tokens válidos, expirados, sin scope, recurso incorrecto y organización cruzada; límites de contenido, SSRF y auditoría.
+4. Conectar el servidor MCP autenticado y el backend a la composición FastAPI con límites HTTP y pruebas de organización cruzada, errores, revocación y recuperación.
 5. Ledger de eventos de uso. No cobrar tokens de un modelo externo sin telemetría del proveedor o proxy propio confiable.
 
 Este corte no es todavía una integración empresarial instalable ni se cuenta como porcentaje V1.0 hasta completar transporte autenticado, conectores, pruebas, integración en `main` y aceptación.

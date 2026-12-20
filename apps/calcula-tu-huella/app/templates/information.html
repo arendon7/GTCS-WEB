@@ -86,7 +86,9 @@
       <div class="request-list">{% for item in requests %}
         <article>
           <div class="request-status {{ item.status|lower|replace(' ','-') }}"></div>
-          <div><h3>{{ item.title }}</h3><p>{{ item.instructions }}</p><small>Fuente: {{ item.source_name or 'General' }} · Responsable: {{ item.requested_to }} · Vence {{ item.due_date.strftime('%d/%m/%Y') }}</small></div>
+          <div><h3>{{ item.title }}</h3><p>{{ item.instructions }}</p><small>Fuente: {{ item.source_name or 'General' }} · Responsable: {{ item.requested_to }} · Vence {{ item.due_date.strftime('%d/%m/%Y') }}</small>
+            {% for reply in item.responses %}<div class="callout"><strong>Respuesta recibida · {{ reply.created_at.strftime('%d/%m/%Y %H:%M') }}</strong><p>{{ reply.response }}</p>{% if reply.evidence %}<small>Evidencia: {{ reply.evidence.name }}</small>{% endif %}<small>Actor: {{ reply.actor_id }}</small></div>{% endfor %}
+          </div>
           <form method="post" action="/informacion/solicitudes/{{ item.id }}/estado" class="compact-status-form request-status-form">
             {% set request_is_closed = item.status in ['Completado', 'Cerrada con pendientes'] %}
             {% if request_is_closed and not user.can_manage_sources %}

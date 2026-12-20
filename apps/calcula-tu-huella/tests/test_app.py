@@ -11,6 +11,7 @@ from app.calculations import convert_value, recalculate_source
 from app.database import (
     ActivityData,
     DataRequest,
+    DataRequestResponse,
     AuditEvent,
     Base,
     EmissionCalculation,
@@ -940,6 +941,40 @@ def test_client_cannot_close_information_request_as_completed():
         request_item = session.get(DataRequest, request_id)
         assert request_item.status == original_status
         assert request_item.completed_at is None
+
+
+def test_client_sees_mcp_request_response_without_closing_the_request():
+    with SessionLocal() as session:
+        request_item = session.scalar(select(DataRequest).where(DataRequest.inventory_id == 1))
+        client_user = session.scalar(select(AppUser).where(AppUser.email == "cliente@calculatuhuella.local"))
+        response_item = DataRequestResponse(
+            organization_id=client_user.organization_id,
+            request_id=request_item.id,
+            user_id=client_user.id,
+            actor_id="codex-test",
+            response="Respuesta sintética de prueba MCP visible para el cliente.",
+        )
+        session.add(response_item)
+        session.commit()
+        response_id = response_item.id
+        request_id = request_item.id
+
+    try:
+        with TestClient(app) as client:
+            login(client, "cliente@calculatuhuella.local")
+            response = client.get("/informacion")
+        assert response.status_code == 200
+        assert "Respuesta sintética de prueba MCP visible para el cliente." in response.text
+        assert "codex-test" in response.text
+        with SessionLocal() as session:
+            request_item = session.get(DataRequest, request_id)
+            assert request_item.status != "Completado"
+    finally:
+        with SessionLocal() as session:
+            item = session.get(DataRequestResponse, response_id)
+            if item:
+                session.delete(item)
+                session.commit()
 
 
 def test_only_administrator_can_close_information_request_with_pending_items():
