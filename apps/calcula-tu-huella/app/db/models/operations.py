@@ -84,6 +84,23 @@ class IntegrationEvent(Base):
     integration: Mapped[IntegrationConnection] = relationship(back_populates="events")
 
 
+class MCPExternalIdentity(Base):
+    """Explicit federation from a verified OIDC issuer/subject to one B2G user."""
+
+    __tablename__ = "mcp_external_identities"
+    __table_args__ = (
+        UniqueConstraint("issuer", "subject", name="uq_mcp_external_identity_issuer_subject"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    issuer: Mapped[str] = mapped_column(String(300), index=True)
+    subject: Mapped[str] = mapped_column(String(255))
+    organization_id: Mapped[int] = mapped_column(ForeignKey("organizations.id"), index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("app_users.id"), index=True)
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(UTC))
+
+
 class MCPIdempotencyRecord(Base):
     """Durable replay guard for an authenticated MCP actor and tool call."""
 

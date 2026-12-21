@@ -41,14 +41,37 @@ class MCPPrincipal:
     scopes: frozenset[str]
 
 
+class MCPExternalIdentityResolver(Protocol):
+    """Resolve verified OIDC issuer+subject into an internal B2G tenant/user."""
+
+    def resolve(self, issuer: str, subject: str) -> tuple[int, int]: ...
+
+
 def principal_from_access_token(
     token: AccessToken | None,
     required_scope: str,
+    identity_resolver: MCPExternalIdentityResolver | None = None,
 ) -> MCPPrincipal:
     if token is None:
         raise ToolError("Se requiere una identidad MCP autenticada.")
 
     claims = token.claims or {}
+    actor_id = (token.subject or "").strip()
+    if identity_resolver is not None:
+        issuer = claims.get("iss")
+        if not isinstance(issuer, str) or not issuer.strip() or not actor_id:
+            raise ToolError("El token OIDC verificado no contiene issuer y subject válidos.")
+        organization_id, user_id = identity_resolver.resolve(issuer, actor_id)
+        scopes = frozenset(token.scopes or ())
+        if required_scope not in scopes:
+            raise ToolError(f"La operación requiere el permiso {required_scope}.")
+        return MCPPrincipal(
+            organization_id=organization_id,
+            user_id=user_id,
+            actor_id=f"{issuer.rstrip('/')}/{actor_id}",
+            scopes=scopes,
+        )
+
     raw_organization_id = claims.get("organization_id")
     raw_user_id = claims.get("user_id")
     if isinstance(raw_organization_id, bool):
@@ -69,7 +92,6 @@ def principal_from_access_token(
     else:
         user_id = 0
 
-    actor_id = (token.subject or "").strip()
     scopes = frozenset(token.scopes or ())
     if organization_id <= 0 or user_id <= 0 or not actor_id:
         raise ToolError("El token no contiene una organización, usuario y actor válidos.")
@@ -78,8 +100,11 @@ def principal_from_access_token(
     return MCPPrincipal(organization_id, user_id, actor_id, scopes)
 
 
-def _principal(required_scope: str) -> MCPPrincipal:
-    return principal_from_access_token(get_access_token(), required_scope)
+def _principal(
+    required_scope: str,
+    identity_resolver: MCPExternalIdentityResolver | None,
+) -> MCPPrincipal:
+    return principal_from_access_token(get_access_token(), required_scope, identity_resolver)
 
 
 class MCPToolBackend(Protocol):
@@ -177,6 +202,7 @@ def build_mcp_server(
     idempotency_store: MCPIdempotencyStore | None = None,
     principal_authorizer: MCPPrincipalAuthorizer | None = None,
     operation_auditor: MCPOperationAuditor | None = None,
+    identity_resolver: MCPExternalIdentityResolver | None = None,
 ) -> MCPServer:
     """Build the scoped tool contract; callers own secure ASGI mounting."""
 
@@ -225,7 +251,7 @@ def build_mcp_server(
     @server.tool()
     async def list_emission_sources() -> list[dict[str, object]]:
         """List sources visible to the authenticated organization."""
-        principal = _principal(READ_SCOPE)
+        principal = _principal(READ_SCOPE, identity_resolver)
         _authorize(principal, read_capabilities)
         return await _audited(principal, "list_emission_sources", {}, lambda: backend.list_sources(principal))
 
@@ -238,7 +264,7 @@ def build_mcp_server(
         limit: Annotated[int, Field(ge=1, le=50)] = 10,
     ) -> list[dict[str, object]]:
         """Find document metadata in an already authorized M365 connection."""
-        principal = _principal(READ_SCOPE)
+        principal = _principal(READ_SCOPE, identity_resolver)
         _authorize(principal, read_capabilities)
         return await _audited(
             principal, "search_enterprise_documents",
@@ -258,7 +284,7 @@ def build_mcp_server(
         notes: Annotated[str, Field(max_length=2000)] = "",
     ) -> dict[str, object]:
         """Copy a selected provider document after the client confirms this upload."""
-        principal = _principal(EVIDENCE_WRITE_SCOPE)
+        principal = _principal(EVIDENCE_WRITE_SCOPE, identity_resolver)
         _authorize(principal, write_capabilities)
         if not confirm_upload:
             raise ToolError("Confirma esta carga concreta en el cliente antes de continuar.")
@@ -299,7 +325,7 @@ def build_mcp_server(
         notes: Annotated[str, Field(max_length=2000)] = "",
     ) -> dict[str, object]:
         """Create activity only after client confirmation; never approve or calculate it."""
-        principal = _principal(ACTIVITY_WRITE_SCOPE)
+        principal = _principal(ACTIVITY_WRITE_SCOPE, identity_resolver)
         _authorize(principal, write_capabilities)
         if not confirm_submit:
             raise ToolError("Confirma este registro concreto en el cliente antes de enviarlo.")
@@ -336,7 +362,7 @@ def build_mcp_server(
         evidence_id: Annotated[int, Field(gt=0)] | None = None,
     ) -> dict[str, object]:
         """Send one confirmed response; the review team retains closure authority."""
-        principal = _principal(REQUEST_RESPONSE_SCOPE)
+        principal = _principal(REQUEST_RESPONSE_SCOPE, identity_resolver)
         _authorize(principal, write_capabilities)
         if not confirm_reply:
             raise ToolError("Confirma esta respuesta concreta en el cliente antes de enviarla.")

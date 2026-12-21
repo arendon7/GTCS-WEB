@@ -13,6 +13,7 @@ from .operations import (
     AutomationRun,
     IntegrationConnection,
     IntegrationEvent,
+    MCPExternalIdentity,
     MCPIdempotencyRecord,
     MCPOperationAudit,
     NotificationPreference,
