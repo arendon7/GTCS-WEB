@@ -4,21 +4,26 @@ set -euo pipefail
 PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$PROJECT_ROOT"
 
-PYTHON_BIN="${PYTHON:-python3}"
-if ! command -v "$PYTHON_BIN" >/dev/null 2>&1; then
-  echo "No se encontró $PYTHON_BIN. Instala Python 3.11 o superior." >&2
+source "$PROJECT_ROOT/scripts/python_selector.sh"
+source "$PROJECT_ROOT/scripts/dev/pip_bootstrap.sh"
+
+# Keep the previous PYTHON override working while preferring an explicit,
+# supported interpreter over macOS's often outdated `python3` alias.
+if [[ -n "${PYTHON:-}" && -z "${PYTHON_BIN:-}" ]]; then
+  PYTHON_BIN="$PYTHON"
+fi
+
+if ! cth_find_python; then
+  cth_print_python_diagnostics >&2
+  echo "No se encontró Python 3.11 o superior. Instala Python 3.12 o ejecuta:" >&2
+  echo "  PYTHON_BIN=/ruta/a/python3.12 ./scripts/dev/setup.sh" >&2
   exit 1
 fi
 
-"$PYTHON_BIN" - <<'PY'
-import sys
-if sys.version_info < (3, 11):
-    raise SystemExit("Calcula tu Huella requiere Python 3.11 o superior.")
-print(f"Python validado: {sys.version.split()[0]}")
-PY
+echo "Python seleccionado: $CTH_PYTHON_BIN (Python $CTH_PYTHON_VERSION)"
 
 if [[ ! -d .venv ]]; then
-  "$PYTHON_BIN" -m venv .venv
+  "$CTH_PYTHON_BIN" -m venv .venv
 fi
 
 VENV_PYTHON="$PROJECT_ROOT/.venv/bin/python"
@@ -27,7 +32,18 @@ if [[ ! -x "$VENV_PYTHON" ]]; then
   exit 1
 fi
 
-"$VENV_PYTHON" -m pip install --upgrade pip
+if ! cth_python_version_ok "$VENV_PYTHON"; then
+  VENV_VERSION="$(cth_python_version "$VENV_PYTHON")"
+  echo "El entorno existente .venv usa Python ${VENV_VERSION:-incompatible}; se requiere 3.11 o superior." >&2
+  echo "Para conservarlo, muévelo a un nombre de respaldo y vuelve a ejecutar este setup:" >&2
+  echo "  mv .venv .venv-backup && ./scripts/dev/setup.sh" >&2
+  exit 1
+fi
+
+cth_ensure_pip "$VENV_PYTHON"
+if ! "$VENV_PYTHON" -m pip install --upgrade pip; then
+  echo "Aviso: no se pudo actualizar pip; continuaré con la instalación de dependencias usando el pip disponible." >&2
+fi
 if [[ -f requirements-dev.txt ]]; then
   "$VENV_PYTHON" -m pip install -r requirements-dev.txt
 else
