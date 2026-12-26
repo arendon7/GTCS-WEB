@@ -31,9 +31,6 @@ cth_find_python() {
     "python3.13"
     "python3.12"
     "python3.11"
-    "${HOME:-}/.local/bin/python3.13"
-    "${HOME:-}/.local/bin/python3.12"
-    "${HOME:-}/.local/bin/python3.11"
     "/opt/homebrew/bin/python3.13"
     "/opt/homebrew/bin/python3.12"
     "/opt/homebrew/bin/python3.11"
@@ -67,13 +64,8 @@ cth_find_python() {
 cth_print_python_diagnostics() {
   echo "Diagnóstico de Python:"
   local candidate resolved version
-  for candidate in python3.13 python3.12 python3.11 "${HOME:-}/.local/bin/python3.13" "${HOME:-}/.local/bin/python3.12" "${HOME:-}/.local/bin/python3.11" python3 python; do
-    if [[ "$candidate" == */* ]]; then
-      resolved="$candidate"
-      [[ -x "$resolved" ]] || continue
-    else
-      resolved="$(command -v "$candidate" 2>/dev/null || true)"
-    fi
+  for candidate in python3.13 python3.12 python3.11 python3 python; do
+    resolved="$(command -v "$candidate" 2>/dev/null || true)"
     if [ -n "$resolved" ]; then
       version="$(cth_python_version "$resolved")"
       echo "  - $candidate: $resolved (Python ${version:-desconocido})"
